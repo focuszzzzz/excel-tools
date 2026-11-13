@@ -117,68 +117,43 @@ Certbot会自动创建定时任务，证书会在到期前自动续期。
 
 ## 📝 配置文件示例
 
-### HTTP版本（无SSL）
+完整的 server 块以仓库根目录的 **`nginx.conf.example`** 为准，其中已同时给出 HTTP 与 HTTPS 两个版本，
+且是按线上验证过的写法整理的：
 
 ```nginx
-server {
-    listen 80;
-    server_name www.shacklesss.cn;
-
-    location /zpfexcel {
-        alias /opt/excel-tools/frontend/dist;
-        index index.html;
-        try_files $uri $uri/ /zpfexcel/index.html;
-    }
-
-    location /zpfexcel/api {
-        proxy_pass http://localhost:8080;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        client_max_body_size 50M;
-    }
+location /zpfexcel/ {              # 必须带结尾斜杠
+    alias /opt/excel-tools/frontend/dist/;   # 必须带结尾斜杠
+    ...
+}
+location = /zpfexcel { return 301 /zpfexcel/; }
+location /zpfexcel/api/ {
+    proxy_pass http://localhost:8080/zpfexcel/api/;
+    ...
 }
 ```
 
-### HTTPS版本（有SSL）
+> 去掉任一处结尾斜杠，`/zpfexcel` 就会被默认站点拦截并跳到 Nginx 欢迎页，
+> 现象与排查步骤见 `nginx-troubleshooting.md`。本文件不再重复贴整段配置，只讲证书。
+
+### 切换到 HTTPS 时需要额外添加的指令
+
+在 `server { listen 443 ssl http2; ... }` 里补上：
 
 ```nginx
-# HTTP重定向到HTTPS
+ssl_certificate     /etc/nginx/ssl/www.shacklesss.cn.crt;   # certbot 签发时改为 /etc/letsencrypt/live/...
+ssl_certificate_key /etc/nginx/ssl/www.shacklesss.cn.key;
+ssl_protocols TLSv1.2 TLSv1.3;
+ssl_ciphers HIGH:!aNULL:!MD5;
+ssl_prefer_server_ciphers on;
+```
+
+并保留一个只做跳转的 80 端口 server：
+
+```nginx
 server {
     listen 80;
     server_name www.shacklesss.cn;
     return 301 https://$server_name$request_uri;
-}
-
-# HTTPS配置
-server {
-    listen 443 ssl http2;
-    server_name www.shacklesss.cn;
-
-    # SSL证书
-    ssl_certificate /etc/nginx/ssl/www.shacklesss.cn.crt;
-    ssl_certificate_key /etc/nginx/ssl/www.shacklesss.cn.key;
-
-    # SSL优化
-    ssl_protocols TLSv1.2 TLSv1.3;
-    ssl_ciphers HIGH:!aNULL:!MD5;
-    ssl_prefer_server_ciphers on;
-
-    location /zpfexcel {
-        alias /opt/excel-tools/frontend/dist;
-        index index.html;
-        try_files $uri $uri/ /zpfexcel/index.html;
-    }
-
-    location /zpfexcel/api {
-        proxy_pass http://localhost:8080;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        client_max_body_size 50M;
-    }
 }
 ```
 

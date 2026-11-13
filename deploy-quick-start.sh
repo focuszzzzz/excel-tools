@@ -46,11 +46,9 @@ if [ ! -d "node_modules" ]; then
     npm install
 fi
 
-# 检查是否有生产环境配置文件
+# API 地址默认取 /zpfexcel/api，仅前后端不同域时才需要 .env.production
 if [ ! -f ".env.production" ]; then
-    echo "警告: 未找到 .env.production 文件"
-    echo "将使用默认配置（相对路径 /api）"
-    echo "如需自定义API地址，请创建 .env.production 文件"
+    echo "提示: 未找到 .env.production，将使用默认 API 前缀 /zpfexcel/api"
 fi
 
 npm run build

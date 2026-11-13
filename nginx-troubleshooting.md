@@ -48,18 +48,21 @@ server {
     listen 80;
     server_name www.shacklesss.cn;
 
-    # 前端静态文件 - /zpfexcel 路径
-    location /zpfexcel {
-        alias /opt/excel-tools/frontend/dist;
+    # 前端静态文件 - location 与 alias 都要以 / 结尾，缺少斜杠就会被默认站点拦截
+    location /zpfexcel/ {
+        alias /opt/excel-tools/frontend/dist/;
         index index.html;
         try_files $uri $uri/ /zpfexcel/index.html;
-        
-        # 重要：确保路径正确
+    }
+
+    # 直接访问 /zpfexcel（不带斜杠）时补一个跳转
+    location = /zpfexcel {
+        return 301 /zpfexcel/;
     }
 
     # 后端API代理
-    location /zpfexcel/api {
-        proxy_pass http://localhost:8080;
+    location /zpfexcel/api/ {
+        proxy_pass http://localhost:8080/zpfexcel/api/;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -136,15 +139,15 @@ server {
     listen 80;
     server_name www.shacklesss.cn;
 
-    # 先配置 /zpfexcel（更具体的路径）
-    location /zpfexcel {
-        alias /opt/excel-tools/frontend/dist;
+    # 先配置 /zpfexcel（更具体的路径），结尾斜杠不能省
+    location /zpfexcel/ {
+        alias /opt/excel-tools/frontend/dist/;
         index index.html;
         try_files $uri $uri/ /zpfexcel/index.html;
     }
 
-    location /zpfexcel/api {
-        proxy_pass http://localhost:8080;
+    location /zpfexcel/api/ {
+        proxy_pass http://localhost:8080/zpfexcel/api/;
         # ...
     }
 

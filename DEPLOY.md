@@ -2,9 +2,7 @@
 
 ## 📋 部署前必读
 
-**重要**：部署前请先查看 `CONFIG_CHECKLIST.md`，确保所有配置已正确修改！
-
-### 需要修改的配置文件清单
+**项目仓库**：`https://github.com/focuszzzzz/excel-tools.git`（GitHub，非公司内网 GitLab）
 
 **部署信息**：
 - 域名：`https://www.shacklesss.cn`
@@ -13,11 +11,12 @@
 
 1. ✅ **后端配置**：`src/main/resources/application-prod.yml`
    - ✅ context-path 已配置为 `/zpfexcel/api`
-   - ✅ 端口号（默认8080）
+   - ✅ 端口号（默认8080，仅监听本机，由 Nginx 反代对外）
    - 文件上传大小限制（默认50MB）
 
-2. ✅ **前端配置**：`frontend/.env.production`（已创建）
-   - ✅ API地址已配置为 `/zpfexcel/api`
+2. ✅ **前端配置**：`frontend/vite.config.js` + `frontend/src/config/api.js`
+   - ✅ `base` 已配置为 `/zpfexcel/`
+   - ✅ API 地址回退值为 `/zpfexcel/api`，无需 `.env.production` 即可工作
 
 3. ✅ **Nginx配置**：`nginx.conf.example`（如果使用Nginx）
    - ✅ 域名已配置为 `www.shacklesss.cn`
@@ -93,26 +92,31 @@ sudo iptables-save
 
 ## 二、上传项目文件
 
-### 方式一：使用SCP上传
+> 服务器上固定的部署目录是 `/opt/excel-tools`（服务用户 `exceltools`，详见 `RELEASE_20261103.md`）。
+
+### 方式一：使用Git（推荐）
+
+```bash
+# 在服务器上
+cd /opt
+git clone https://github.com/focuszzzzz/excel-tools.git excel-tools
+cd excel-tools
+```
+
+### 方式二：使用SCP上传
 
 ```bash
 # 在本地执行
-scp -r E:\DaPengExcelTools root@www.shacklesss.cn:/opt/
+scp -r E:\DaPengExcelTools root@www.shacklesss.cn:/opt/excel-tools
 
 # 或者打包后上传
 cd E:\DaPengExcelTools
 tar -czf excel-tools.tar.gz --exclude=node_modules --exclude=target .
 scp excel-tools.tar.gz root@www.shacklesss.cn:/opt/
+ssh root@www.shacklesss.cn 'mkdir -p /opt/excel-tools && tar -xzf /opt/excel-tools.tar.gz -C /opt/excel-tools'
 ```
 
-### 方式二：使用Git（推荐）
-
-```bash
-# 在服务器上
-cd /opt
-git clone your-repo-url excel-tools
-cd excel-tools
-```
+> 若本机直连 GitHub 超时，走代理：`git -c http.proxy=http://127.0.0.1:7890 clone ...`
 
 ## 三、后端部署
 
@@ -128,23 +132,22 @@ vim src/main/resources/application-prod.yml
 ### 2. 编译打包
 
 ```bash
-# 设置Java环境
+# 设置Java环境（用下面两条命令确认实际安装路径）
+which java && readlink -f "$(which java)"
 export JAVA_HOME=/usr/lib/jvm/java-17-openjdk
 export PATH=$JAVA_HOME/bin:$PATH
 
-# 编译打包
-mvn clean package -DskipTests
+# 编译打包（项目带 JUnit 测试，跳过用 -DskipTests）
+mvn clean package
 
 # 打包后的jar文件在 target/excel-tools-1.0.0.jar
 ```
 
-### 3. 创建启动脚本
+### 3. 配置启动脚本
 
 ```bash
-# 编辑启动脚本
+# 编辑启动脚本，把 JAVA_HOME 改成上一步查到的实际路径
 vim start.sh
-
-# 修改JAVA_HOME路径（根据实际路径）
 # export JAVA_HOME=/usr/lib/jvm/java-17-openjdk
 
 # 设置执行权限
@@ -154,11 +157,35 @@ chmod +x start.sh stop.sh
 ### 4. 启动服务
 
 ```bash
-# 方式一：使用启动脚本
+# 方式一：使用启动脚本（前台 nohup，PID 写入 app.pid）
 ./start.sh
+./stop.sh
+```
 
-# 方式二：使用systemd服务（推荐）
-sudo cp excel-tools.service /etc/systemd/system/
+**方式二：使用 systemd 服务（线上正在使用，推荐）**
+
+> 单元文件只存在于服务器 `/etc/systemd/system/excel-tools.service`，仓库里没有副本。下面的内容是依据 `RELEASE_20261103.md` 记录的线上事实（服务用户 `exceltools`、工作目录 `/opt/excel-tools`、JDK `/opt/java/jdk17`、JAR `/opt/excel-tools/excel-tools-1.0.0.jar`、prod profile、仅监听 127.0.0.1:8080）整理的参考模板；线上还带有 JVM 内存限制参数，具体数值以 `cat /etc/systemd/system/excel-tools.service` 为准。改动前先备份：`sudo cp /etc/systemd/system/excel-tools.service /root/excel-tools.service.bak`
+
+参考内容：
+
+```ini
+[Unit]
+Description=Excel Tools
+After=network.target
+
+[Service]
+Type=simple
+User=exceltools
+WorkingDirectory=/opt/excel-tools
+# -Xms/-Xmx 等内存参数请以线上单元文件为准
+ExecStart=/opt/java/jdk17/bin/java -Dspring.profiles.active=prod --server.address=127.0.0.1 -jar /opt/excel-tools/excel-tools-1.0.0.jar
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
 sudo systemctl daemon-reload
 sudo systemctl enable excel-tools
 sudo systemctl start excel-tools
@@ -168,44 +195,33 @@ sudo systemctl status excel-tools
 ### 5. 验证后端
 
 ```bash
-# 检查服务是否启动
+# 检查服务是否启动（生产 context-path 是 /zpfexcel/api）
 curl http://localhost:8080/zpfexcel/api/excel/health
 # 应该返回：OK
 
 # 查看日志
-tail -f logs/excel-tools.log
+tail -f /opt/excel-tools/logs/excel-tools.log
+sudo journalctl -u excel-tools -f
 ```
 
 ## 四、前端部署
 
-### 1. 创建环境变量文件
+### 1. API 地址（默认无需配置）
 
-```bash
-cd /opt/excel-tools/frontend
+`frontend/src/config/api.js` 的取值是 `import.meta.env.VITE_API_BASE_URL || '/zpfexcel/api'`，
+仓库不再提供 `.env.example` / `.env.production`，**走 Nginx 反代时开箱即用，不需要任何环境变量文件**。
 
-# 创建生产环境配置文件
-cp .env.example .env.production
+只有当前后端不同域，才在 `frontend/` 下新建 `.env.production`：
 
-# 编辑配置文件
-vim .env.production
-```
-
-**配置选项**：
-
-**选项A：使用Nginx反向代理（推荐）**
 ```env
-# 使用相对路径，前后端同域名
-VITE_API_BASE_URL=/api
+# 前后端同域、经 Nginx 反代（等于默认值，可省略）
+VITE_API_BASE_URL=/zpfexcel/api
+
+# 直连后端时用这条（后端只提供 HTTP，没有 8080 上的 HTTPS）
+# VITE_API_BASE_URL=http://www.shacklesss.cn:8080
 ```
 
-**选项B：直接指定服务器地址**
-```env
-# 已自动配置为使用相对路径（适用于Nginx反向代理）
-# VITE_API_BASE_URL=/zpfexcel/api
-
-# 如果直接访问后端（不使用Nginx），可以使用：
-# VITE_API_BASE_URL=https://www.shacklesss.cn:8080
-```
+> 注意：`vite.config.js` 的 `base` 必须是 `/zpfexcel/`，否则 Nginx 的 `alias` 找不到 `assets/`。
 
 ### 2. 构建前端
 
@@ -239,8 +255,9 @@ sudo vim /etc/nginx/conf.d/excel-tools.conf
 
 1. **HTTP版本（默认，未配置SSL时使用）**：
    - 配置文件默认启用HTTP版本
-   - 只需修改 `alias` 路径为实际的前端文件路径
-   - 例如：`alias /opt/excel-tools/frontend/dist;`
+   - 只需把 `alias` 改成实际的前端文件路径，且 **`location` 与 `alias` 都要以 `/` 结尾**
+   - 例如：`alias /opt/excel-tools/frontend/dist/;`
+   - 少一个斜杠就会跳到 Nginx 默认欢迎页，排查见 `nginx-troubleshooting.md`
 
 2. **HTTPS版本（已配置SSL证书后使用）**：
    - 注释掉HTTP配置（第一个server块）
@@ -251,27 +268,17 @@ sudo vim /etc/nginx/conf.d/excel-tools.conf
      ssl_certificate_key /etc/nginx/ssl/www.shacklesss.cn.key;
      ```
 
-**测试配置**：
+**启动或重载Nginx**：
 
 ```bash
-# 测试配置
+# 每次改完配置先测试
 sudo nginx -t
 
-# 如果测试通过，重启Nginx
-sudo systemctl restart nginx
-```
-
-**启动Nginx**：
-
-```bash
-# 测试配置
-sudo nginx -t
-
-# 启动Nginx
+# 首次启动
 sudo systemctl start nginx
 sudo systemctl enable nginx
 
-# 重启Nginx（修改配置后）
+# 已运行时重载（修改配置后）
 sudo systemctl reload nginx
 ```
 
@@ -465,7 +472,7 @@ sudo netstat -tlnp | grep 8080
 ### 5. Nginx 502错误
 
 - 检查后端服务是否启动：`sudo systemctl status excel-tools`
-- 检查后端端口是否正确：`curl http://localhost:8080/api/excel/health`
+- 检查后端端口是否正确：`curl http://localhost:8080/zpfexcel/api/excel/health`
 - 检查Nginx配置中的 `proxy_pass` 地址
 
 ## 十、快速部署检查清单
@@ -473,16 +480,15 @@ sudo netstat -tlnp | grep 8080
 - [ ] Java 17 已安装并配置
 - [ ] Maven 已安装
 - [ ] Node.js 和 npm 已安装
-- [ ] 防火墙端口已开放（8080, 80, 443）
-- [ ] 后端配置文件已修改（`application-prod.yml`）
-- [ ] 前端环境变量已配置（`.env.production`）
-- [ ] 后端已编译打包
-- [ ] 后端服务已启动并运行
-- [ ] 前端已构建（`npm run build`）
-- [ ] Nginx已配置并启动（如果使用）
+- [ ] 服务器防火墙已放行 80/443；8080 只监听 127.0.0.1，不对外
+- [ ] 部署目录为 `/opt/excel-tools`，服务用户 `exceltools`
+- [ ] 后端已编译打包（`target/excel-tools-1.0.0.jar`）
+- [ ] 后端服务已启动：`curl http://localhost:8080/zpfexcel/api/excel/health` 返回 `OK`
+- [ ] 前端已构建（`npm run build`，`base` 为 `/zpfexcel/`）
+- [ ] Nginx 已配置并启动：`/etc/nginx/conf.d/excel-tools.conf`
 - [ ] 域名解析已配置（如果使用域名）
-- [ ] SSL证书已配置（如果使用HTTPS）
-- [ ] 服务已测试并正常工作
+- [ ] SSL证书已配置（如果使用HTTPS，参见 `NGINX_SSL_SETUP.md`）
+- [ ] 访问 `https://www.shacklesss.cn/zpfexcel` 完成一次真实上传+下载
 
 ## 十一、一键部署脚本
 
@@ -502,4 +508,4 @@ chmod +x deploy-quick-start.sh
 
 ---
 
-**详细配置说明请查看 `CONFIG_CHECKLIST.md`**
+**相关文档**：`UPLOAD_GUIDE.md`（本地构建+上传）、`NGINX_SSL_SETUP.md`（证书）、`nginx-troubleshooting.md`（排障）、`RELEASE_20261103.md`（线上实际配置）

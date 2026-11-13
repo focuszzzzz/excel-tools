@@ -24,6 +24,8 @@ mvn -version
 mvn clean package -DskipTests -Dspring.profiles.active=prod
 ```
 
+> 打包阶段的 `-Dspring.profiles.active=prod` 对 Maven 本身无效，生产 profile 由启动命令决定（`start.sh` 和 systemd 单元里的 `-Dspring.profiles.active=prod`）。
+
 ### 步骤3：构建前端
 
 ```powershell
@@ -33,17 +35,7 @@ npm run build
 cd ..
 ```
 
-## 方法2：使用简化脚本
-
-运行简化版脚本：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\build-simple.ps1
-```
-
-**注意**：使用前需要编辑 `build-simple.ps1`，修改Java 17的路径。
-
-## 方法3：使用BAT文件
+## 方法2：使用BAT文件
 
 直接双击运行 `build-for-deploy.bat`，或在CMD中运行：
 
@@ -51,7 +43,7 @@ powershell -ExecutionPolicy Bypass -File .\build-simple.ps1
 build-for-deploy.bat
 ```
 
-## 方法4：临时修改执行策略
+## 方法3：临时修改执行策略
 
 如果需要运行原始脚本，可以临时修改执行策略：
 

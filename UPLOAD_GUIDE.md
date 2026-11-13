@@ -161,37 +161,22 @@ chmod +x start.sh
 
 ```bash
 # 复制Nginx配置
-sudo cp /path/to/nginx.conf.example /etc/nginx/conf.d/excel-tools.conf
+sudo cp nginx.conf.example /etc/nginx/conf.d/excel-tools.conf
 
 # 编辑配置
 sudo vim /etc/nginx/conf.d/excel-tools.conf
-```
 
-**重要配置说明**：
-
-1. **如果还没有SSL证书（使用HTTP）**：
-   - 配置文件默认使用HTTP版本（已启用）
-   - 只需修改 `alias` 路径为实际的前端文件路径
-   - 例如：`alias /opt/excel-tools/frontend/dist;`
-
-2. **如果已配置SSL证书（使用HTTPS）**：
-   - 注释掉HTTP配置（第一个server块）
-   - 取消注释HTTPS配置（第二个server块）
-   - 修改SSL证书路径：
-     ```nginx
-     ssl_certificate /etc/nginx/ssl/www.shacklesss.cn.crt;
-     ssl_certificate_key /etc/nginx/ssl/www.shacklesss.cn.key;
-     ```
-
-**测试和重启**：
-
-```bash
 # 测试配置
 sudo nginx -t
 
 # 如果测试通过，重启Nginx
 sudo systemctl restart nginx
 ```
+
+`alias` 路径、HTTP/HTTPS 切换和证书路径的完整说明见 `DEPLOY.md` 的「四、前端部署 → 部署方式」；
+证书问题看 `NGINX_SSL_SETUP.md`，访问被默认站点拦截看 `nginx-troubleshooting.md`。
+
+> 唯一必须记住的一点：`location /zpfexcel/` 和 `alias .../dist/` 结尾的斜杠不能省。
 
 ### 4. 启动后端服务
 
@@ -283,16 +268,20 @@ tail -f /opt/excel-tools/logs/excel-tools.log
 2. **停止旧服务**：
    ```bash
    cd /opt/excel-tools
-   ./stop.sh  # 或 kill $(cat excel-tools.pid)
+   ./stop.sh            # 读的是 start.sh 写下的 app.pid
+   # 线上用 systemd 时改用：sudo systemctl restart excel-tools
    ```
-3. **上传新文件**：按照步骤三上传新的JAR包和dist目录
+3. **备份并上传新文件**：按照步骤三上传新的JAR包和dist目录，旧版本先移到 `backups/<时间戳>`
 4. **启动新服务**：执行 `./start.sh`
+
+> 线上实际的发布/备份目录与校验方式见 `RELEASE_20261103.md`（`releases/<时间戳>` 暂存、`backups/<时间戳>` 回滚副本、JAR 与 index.html 的 SHA-256 比对）。
 
 ---
 
 ## 📚 相关文档
 
 - `DEPLOY.md` - 完整部署指南
-- `CONFIG_CHECKLIST.md` - 配置检查清单
-- `DEPLOY_CONFIG_SUMMARY.md` - 配置总结
+- `NGINX_SSL_SETUP.md` - Nginx 与 SSL 证书配置
+- `nginx-troubleshooting.md` - Nginx 访问异常排查
+- `RELEASE_20261103.md` - 线上实际配置与发布记录
 
