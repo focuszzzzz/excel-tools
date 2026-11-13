@@ -28,7 +28,7 @@
             :columns="activeTool.columns"
             :input="activeTool.input"
             :output="activeTool.output"
-            description="上传一个Excel文件，系统会读取第一个Sheet的数据。注意：第三行是表头，数据从第四行开始。系统会从J列(联系人)、K列(电话)、L列(收货地址)、D列(商品信息)、R列(商品数量)提取数据，转换为PDD导入模板格式：A:收件人, B:手机号, C:收货地址, D:商品信息, E:商品数量。导出文件会自动在原文件名后添加'-PDD模板导入'后缀。"
+            description="读取第一个 Sheet，自动在前20行识别表头，从下一行开始转换，无需手动删除顶部标题或说明。D、J、K、L、R 列分别为商品、联系人、电话、地址、数量，缺失或异常时会提示原表行号。合并结果可直接转换，输出为 .xlsx。"
           />
         </div>
 
@@ -48,7 +48,7 @@
             </div>
             <template #tip>
               <div class="el-upload__tip">
-                支持 .xlsx, .xls 格式文件，第一个Sheet，第三行是表头，数据从第四行开始
+                支持 .xlsx、.xls · 第一个 Sheet，自动识别前20行表头
               </div>
             </template>
           </el-upload>
@@ -76,7 +76,7 @@
             :columns="activeTool.columns"
             :input="activeTool.input"
             :output="activeTool.output"
-            description="只读取各文件第一个 Sheet，第 1 行为表头，第 2 行起为数据。清洗 J、K、L 列识别同一收件人，文件内和文件之间都合并。商品名取 D 列，仅去首尾空格，相同商品累加数量；不同商品按首次出现顺序用 + 拼接，商品名和数量之间使用一个 *。D 列商品信息与 N 列商品规格统一写入明细，例如：9.20 吊杏干1斤*7+9.20 鹰嘴豆1斤*6，R 列合计为 13。未重复的记录也统一生成明细。保留首个文件的全部表头，其他字段取收件人首条记录的值，公式按计算结果导出；空或无法解析的数量按 0 处理。"
+            description="各文件读取第一个 Sheet，自动识别前20行表头。按联系人、电话、清洗后的地址及地址数字分段识别收件人；数字分段不同不会混合。商品名取 D 列，仅去首尾空格，相同商品累加；D、N 输出商品*数量明细，R 输出总量。其他字段取首条记录，公式按结果导出。缺失收件信息的记录列入待复核 Sheet；数量无效时提示行号，停止处理。"
           />
         </div>
 
@@ -96,7 +96,7 @@
             <el-icon class="el-icon--upload"><Upload /></el-icon>
             <div class="el-upload__text">拖入多个订单文件，或<em>选择文件</em></div>
             <template #tip>
-              <div class="el-upload__tip">.xlsx / .xls · 最多 20 个文件，第 1 行表头、第 2 行起数据</div>
+              <div class="el-upload__tip">.xlsx / .xls · 最多 20 个文件，自动识别前20行表头</div>
             </template>
           </el-upload>
         </div>
@@ -123,7 +123,7 @@
             :columns="activeTool.columns"
             :input="activeTool.input"
             :output="activeTool.output"
-            description="读取各文件第一个 Sheet。先用完整姓名、联系方式和地址匹配；地址只差省市区前缀时，候选唯一才回填。同一收件人的原始行都写入 T 列整串单号，保留字母和分隔符。未匹配、结果冲突或 S 列已有不同值的行列入待复核清单。"
+            description="各文件自动识别前20行表头。按姓名、电话及地址匹配，兼容拼多多的标点、配送备注和省市区变化，地址数字分段不同则复核。用 O 列规格、P 列数量核对原订单汇总；只上传部分原订单会标记校验不足。T 列整串单号写回原订单 S 列，已有不同单号或公式不覆盖。ZIP 包含处理报告，异常行另附待复核清单。"
           />
         </div>
         <div class="upload-item">
@@ -138,7 +138,7 @@
             <el-icon class="el-icon--upload"><Upload /></el-icon>
             <div class="el-upload__text">拖入打单导出表，或<em>选择文件</em></div>
             <template #tip>
-              <div class="el-upload__tip">1 个 Excel 文件，第 1 行表头，T 列为快递单号</div>
+              <div class="el-upload__tip">1 个 Excel 文件，自动识别表头，T 列为快递单号</div>
             </template>
           </el-upload>
         </div>
@@ -155,7 +155,7 @@
             <el-icon class="el-icon--upload"><Upload /></el-icon>
             <div class="el-upload__text">拖入合并前的原始订单，或<em>选择文件</em></div>
             <template #tip>
-              <div class="el-upload__tip">最多 20 个 Excel 文件，第 2 行表头，第 3 行起数据</div>
+              <div class="el-upload__tip">最多 20 个 Excel 文件，自动识别表头，S 列为回填位置</div>
             </template>
           </el-upload>
         </div>
@@ -179,7 +179,7 @@
           :columns="activeTool.columns"
           :input="activeTool.input"
           :output="activeTool.output"
-          description="逐行按 R 列实际发货数量拆单，满包在前，余数在后。拆分后的订单表末尾追加拆分前的总数量和是否拆分，绿色表示已拆分，红色表示未拆分。PDD 导入模板从拆分后的订单行生成。"
+          description="自动识别前20行表头，逐行按 R 列数量拆单，满包在前，余数在后。保留顶部内容，末尾追加拆分前的总数量和是否拆分。PDD 模板与拆分行逐条对应，核对数量守恒。请使用单品订单，暂不自动拆分包含多商品的组合明细。"
         />
         <div class="upload-item">
           <el-upload
@@ -193,7 +193,7 @@
             <el-icon class="el-icon--upload"><Upload /></el-icon>
             <div class="el-upload__text">拖入原始订单表，或<em>选择文件</em></div>
             <template #tip>
-              <div class="el-upload__tip">1 个 Excel 文件，自动识别第 1 行或第 2 行表头</div>
+              <div class="el-upload__tip">1 个 Excel 文件，自动识别前20行表头</div>
             </template>
           </el-upload>
         </div>
@@ -255,20 +255,20 @@ const toolModes = [
   {
     mode: 'pdd', title: 'PDD导入模板转换',
     summary: '提取订单中的收件与商品信息，转换为 PDD 导入格式',
-    input: '第一个 Sheet，第 3 行表头', output: 'Excel · PDD 导入模板',
+    input: '第一个 Sheet，自动识别前20行表头', output: 'Excel · PDD 导入模板',
     columns: [['D', '商品信息'], ['J', '联系人'], ['K', '电话'], ['L', '收货地址'], ['R', '商品数量']]
   },
   {
     mode: 'merge-product-details', title: '多文件合并（商品明细）',
     summary: '按收件人汇总多张订单，保留各项商品与数量',
-    input: '各文件第一个 Sheet，第 1 行表头', output: 'Excel · 保留原表全部列',
+    input: '各文件第一个 Sheet，自动识别表头', output: 'Excel · 合并结果及待复核记录（如有）',
     columns: [['D', '商品明细（输出）'], ['J / K / L', '联系人 / 电话 / 地址'], ['N', '商品规格（输出）'], ['R', '总数量（输出）']]
   },
   {
     mode: 'merged-order-tracking', title: '合并订单单号回填',
     summary: '将打单导出表的整串单号写回合并前的原始订单',
-    input: '打单导出表第 1 行表头，原始订单第 2 行表头',
-    output: 'ZIP · 回填后的原始订单及待复核清单（如有）',
+    input: '打单导出表与原始订单均自动识别表头',
+    output: 'ZIP · 回填订单、处理报告及待复核清单（如有）',
     columns: [['F → J', '收件人 / 联系人'], ['G → K', '联系方式'], ['H / I → L', '省市区 / 详细地址'], ['T → S', '整串快递单号']]
   },
   {
@@ -327,6 +327,15 @@ const handlePDDFileChange = (file) => {
 
 const handlePDDFileRemove = () => {
   pddFile.value = null
+}
+
+const orderErrorMessage = async (error, fallback) => {
+  const response = error.response
+  if (response?.status === 400 && response.data instanceof Blob
+    && response.data.type.startsWith('text/plain')) {
+    return (await response.data.text()) || fallback
+  }
+  return fallback
 }
 
 const getFileNameFromContentDisposition = (contentDisposition, defaultFileName) => {
@@ -405,7 +414,7 @@ const handlePDDConvert = async () => {
     ElMessage.success('处理完成，文件已开始下载')
   } catch (error) {
     console.error('处理失败:', error)
-    ElMessage.error(error.response?.data?.message || '处理失败，请检查文件格式是否正确')
+    ElMessage.error(await orderErrorMessage(error, '处理失败，请检查文件格式是否正确'))
   } finally {
     processing.value = false
   }
@@ -438,7 +447,7 @@ const handleFillMergedOrderTracking = async () => {
     link.remove()
     window.URL.revokeObjectURL(url)
     processTime.value = Date.now() - startTime
-    ElMessage.success('回填完成，结果已开始下载')
+    ElMessage.success('处理完成，请查看 ZIP 中的回填处理报告，确认回填数量与待复核记录')
   } catch (error) {
     const response = error.response
     const detail = response?.status === 400 && response.data instanceof Blob
@@ -526,7 +535,7 @@ const handleProductMerge = async () => {
     ElMessage.success('商品明细合并完成，文件已开始下载')
   } catch (error) {
     console.error('商品明细合并失败:', error)
-    ElMessage.error('合并失败，请确认上传有效的 Excel 文件，第 1 行为表头，并包含 D、J、K、L、N、R 列')
+    ElMessage.error(await orderErrorMessage(error, '合并失败，请确认文件包含有效表头和订单数据'))
   } finally {
     processing.value = false
   }

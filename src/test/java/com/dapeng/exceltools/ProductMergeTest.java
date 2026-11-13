@@ -168,7 +168,7 @@ class ProductMergeTest {
     }
 
     @Test
-    void keepsZeroQuantityFallbackAndProducesHeaderOnlyForNoData() throws Exception {
+    void rejectsInvalidQuantityAndProducesHeaderOnlyForNoData() throws Exception {
         MockMultipartFile headerOnly = file("xls", ProductMergeTest::createSheet);
         try (Workbook output = read(service.mergeProductDetails(new MultipartFile[]{headerOnly}))) {
             assertEquals(1, output.getSheetAt(0).getPhysicalNumberOfRows());
@@ -181,9 +181,9 @@ class ProductMergeTest {
             Row empty = sourceRow(sheet, 2, "商品", "张三", "123", "地址1", 0);
             empty.getCell(17).setBlank();
         });
-        try (Workbook output = read(service.mergeProductDetails(new MultipartFile[]{headerOnly, source}))) {
-            assertDetails(output.getSheetAt(0), 1, "商品*0", 0);
-        }
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> service.mergeProductDetails(new MultipartFile[]{headerOnly, source}));
+        assertTrue(error.getMessage().contains("第 2 行 R 列"));
     }
 
     @Test

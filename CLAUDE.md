@@ -37,8 +37,8 @@ Tests exist under `src/test/java/com/dapeng/exceltools/` (JUnit 5 + MockMvc stan
 
 Three-layer design, all in one package:
 
-- **ExcelController** — REST endpoints under `/excel/`. Each feature is a POST endpoint accepting `MultipartFile` uploads and returning `byte[]` (Excel or ZIP). Error handling returns status codes only (400/500).
-- **ExcelService** — All business logic in one service class. Uses EasyExcel streaming API to read/write Excel. Fuzzy matching logic lives here, using utility classes for cleaning and comparison.
+- **ExcelController** — REST endpoints under `/excel/`. Each feature is a POST endpoint accepting `MultipartFile` uploads and returning `byte[]` (Excel or ZIP). Order validation errors return UTF-8 text with HTTP 400; unexpected failures return HTTP 500.
+- **ExcelService** — Coordinates POI workbook processing and EasyExcel PDD exports. Address matching lives here; `OrderSheetLayout`, `OrderIdentity`, and `ShipmentProducts` handle header recognition, identity/numeric boundaries, and product cross-checks.
 - **dto/** — EasyExcel-annotated DTOs for reading/writing Excel rows (`PDDSourceRow`, `PDDTemplateDTO`, `AlarmSplitExportResult`). Features with no fixed column layout (product-detail merge, tracking fill, pack split, alarm split) work directly on POI `Row`/`Cell` instead of DTOs.
 - **util/** — `StringCleaner` (strips non-alphanumeric for unique ID generation).
 
@@ -65,4 +65,6 @@ All under `/api/excel/` (context-path from `application.yml`):
 - File upload limit: 50MB (configured in `application.yml`)
 - Frontend base path: `/zpfexcel/` (Vite config) with proxy to backend at `:8080`
 - Backend context path: `/api` — so full API prefix is `/api/excel/`
-- Uses EasyExcel streaming (not Apache POI in-memory) to handle large files without OOM
+- Order tools read POI workbooks in memory; EasyExcel writes PDD templates. ZIP output also occupies memory.
+- All four order tools recognize one header within the first 20 rows and start from the next row; column positions remain fixed.
+- Preserve verified PDD address cleaning/fallback behavior. Numeric address segments and aggregated product quantities provide additional checks. Partial target uploads are reported as insufficient cross-check coverage, not automatically rejected.

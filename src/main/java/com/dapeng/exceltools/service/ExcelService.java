@@ -7,6 +7,9 @@ import com.dapeng.exceltools.dto.AlarmSplitExportResult;
 import com.dapeng.exceltools.dto.PDDSourceRow;
 import com.dapeng.exceltools.dto.PDDTemplateDTO;
 import com.dapeng.exceltools.util.StringCleaner;
+import com.dapeng.exceltools.util.OrderIdentity;
+import com.dapeng.exceltools.util.OrderSheetLayout;
+import com.dapeng.exceltools.util.ShipmentProducts;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -45,48 +48,62 @@ public class ExcelService {
 
         DataFormatter formatter = new DataFormatter();
         Map<TrackingRecipient, List<PrintedShipment>> shipments = readPrintedShipments(sourceFile, formatter);
+        Map<OrderIdentity, ShipmentProducts> productTotals = readTrackingProductTotals(targetFiles, formatter);
         List<ProcessedFile> results = new ArrayList<>();
         Set<String> entryNames = new HashSet<>();
-        try (Workbook review = new XSSFWorkbook()) {
+        try (Workbook review = new XSSFWorkbook(); Workbook report = new XSSFWorkbook()) {
             Sheet issues = review.createSheet("待复核");
-            Row header = issues.createRow(0);
-            header.createCell(0).setCellValue("结果文件");
-            header.createCell(1).setCellValue("原表行号");
-            header.createCell(2).setCellValue("原因");
+            Sheet summary = report.createSheet("汇总");
+            Sheet detail = report.createSheet("处理明细");
+            String[] headings = {"结果文件", "原表行号", "状态或原因", "打单表行号", "候选单号", "匹配规则", "商品校验", "原有单号"};
+            appendReportRow(issues, headings);
+            appendReportRow(detail, headings);
+            Map<String, Integer> counts = new LinkedHashMap<>();
+            for (String status : List.of("处理总数", "新增回填", "原值一致", "未匹配", "待复核", "商品校验不足")) counts.put(status, 0);
             for (MultipartFile target : targetFiles) {
                 try (Workbook workbook = openOrderWorkbook(target);
                      ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
                     Sheet sheet = workbook.getSheetAt(0);
-                    requireTrackingHeaders(sheet.getRow(1), formatter, "原始订单第2行需包含 J、K、L 列表头", 9, 10, 11);
+                    Row orderHeader = OrderSheetLayout.orderHeader(sheet, formatter, true);
                     String entryName = trackingResultName(target, workbook, entryNames);
                     Map<Integer, String> updates = new HashMap<>();
-                    for (int index = 2; index <= sheet.getLastRowNum(); index++) {
+                    for (int index = orderHeader.getRowNum() + 1; index <= sheet.getLastRowNum(); index++) {
                         Row row = sheet.getRow(index);
-                        if (isRowEffectivelyEmpty(row, formatter)) {
+                        if (!isPackOrderRow(row, formatter)) {
                             continue;
                         }
-                        String name = StringCleaner.cleanForUniqueCode(getCellStringValue(row.getCell(9), formatter));
-                        String phone = StringCleaner.cleanForUniqueCode(trackingText(row.getCell(10), formatter));
-                        String address = StringCleaner.cleanForUniqueCode(getCellStringValue(row.getCell(11), formatter));
-                        if (index == sheet.getLastRowNum() && name.isEmpty() && phone.isEmpty() && address.isEmpty()
-                                && getCellStringValue(row.getCell(4), formatter).matches("总共\\s*[:：]\\s*\\d+\\s*单")) {
-                            continue;
-                        }
-                        TrackingMatch match = matchPrintedShipment(shipments.get(new TrackingRecipient(name, phone)),
-                                name, phone, address);
-                        if (match.issue() != null) {
-                            addTrackingIssue(issues, entryName, index + 1, match.issue());
-                            continue;
-                        }
+                        counts.merge("处理总数", 1, Integer::sum);
+                        OrderIdentity identity = readIdentity(row, formatter);
+                        TrackingMatch match = matchPrintedShipment(shipments.get(new TrackingRecipient(identity.name(), identity.phone())), identity);
                         Cell existingCell = row.getCell(18);
                         String existing = trackingText(existingCell, formatter);
-                        if (existingCell != null && existingCell.getCellType() == CellType.FORMULA) {
-                            addTrackingIssue(issues, entryName, index + 1, "S列已有公式");
-                        } else if (existing.isBlank()) {
-                            updates.put(index, match.tracking());
-                        } else if (!existing.equals(match.tracking())) {
-                            addTrackingIssue(issues, entryName, index + 1, "S列已有不同单号");
+                        String issue = match.issue();
+                        String productCheck = "未执行";
+                        if (issue == null) {
+                            for (PrintedShipment shipment : match.candidates()) {
+                                ShipmentProducts.Check check = productTotals.get(identity).compare(shipment.productDetails(), shipment.quantity());
+                                if (check.conflict()) { issue = check.message(); productCheck = check.message(); break; }
+                                if (!productCheck.startsWith("校验不足")) productCheck = check.message();
+                            }
+                            if (productCheck.startsWith("校验不足")) counts.merge("商品校验不足", 1, Integer::sum);
                         }
+                        String status;
+                        if (issue == null && existingCell != null && existingCell.getCellType() == CellType.FORMULA) issue = "S列已有公式";
+                        if (issue == null && !existing.isBlank() && !existing.equals(match.tracking())) issue = "S列已有不同单号";
+                        if (issue != null) {
+                            status = issue.startsWith("未匹配") || issue.equals("地址未匹配") ? "未匹配" : "待复核";
+                        } else if (existing.isBlank()) {
+                            updates.put(index, match.tracking()); status = "新增回填";
+                        } else {
+                            status = "原值一致";
+                        }
+                        counts.merge(status, 1, Integer::sum);
+                        String sourceRows = String.join("、", match.candidates().stream().map(s -> Integer.toString(s.rowNumber())).toList());
+                        String tracking = String.join("；", match.candidates().stream().map(PrintedShipment::tracking).distinct().toList());
+                        String[] values = {entryName, Integer.toString(index + 1), issue == null ? status : status + "：" + issue,
+                                sourceRows, tracking, match.rule(), productCheck, existing};
+                        appendReportRow(detail, values);
+                        if (issue != null) appendReportRow(issues, values);
                     }
                     writeTrackingRows(sheet, updates);
                     workbook.write(bytes);
@@ -95,9 +112,20 @@ public class ExcelService {
             }
             if (issues.getLastRowNum() > 0) {
                 try (ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
+                    formatReport(issues);
                     review.write(bytes);
                     results.add(new ProcessedFile("待复核清单.xlsx", bytes.toByteArray()));
                 }
+            }
+            appendReportRow(summary, "项目", "数量或说明");
+            counts.forEach((key, count) -> appendReportRow(summary, key, Integer.toString(count)));
+            appendReportRow(summary, "商品校验不足", "该计数包含在处理总数内；可能只上传了部分原订单，请查看处理明细");
+            appendReportRow(summary, "打单文件", Objects.toString(sourceFile.getOriginalFilename(), "打单导出表"));
+            formatReport(summary);
+            formatReport(detail);
+            try (ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
+                report.write(bytes);
+                results.add(new ProcessedFile("回填处理报告.xlsx", bytes.toByteArray()));
             }
         }
         return createZipFile(results);
@@ -108,17 +136,18 @@ public class ExcelService {
         Map<TrackingRecipient, List<PrintedShipment>> shipments = new HashMap<>();
         try (Workbook workbook = openOrderWorkbook(file)) {
             Sheet sheet = workbook.getSheetAt(0);
-            requireTrackingHeaders(sheet.getRow(0), formatter, "打单导出表第1行需包含 F、G、I、T 列表头", 5, 6, 8, 19);
-            for (int index = 1; index <= sheet.getLastRowNum(); index++) {
+            Row header = OrderSheetLayout.printedHeader(sheet, formatter);
+            for (int index = header.getRowNum() + 1; index <= sheet.getLastRowNum(); index++) {
                 Row row = sheet.getRow(index);
                 if (row == null) {
                     continue;
                 }
-                String name = StringCleaner.cleanForUniqueCode(getCellStringValue(row.getCell(5), formatter));
-                String phone = StringCleaner.cleanForUniqueCode(trackingText(row.getCell(6), formatter));
+                String name = OrderIdentity.clean(getCellStringValue(row.getCell(5), formatter));
+                String phone = OrderIdentity.clean(trackingText(row.getCell(6), formatter));
                 String regionText = getCellStringValue(row.getCell(7), formatter);
-                String region = StringCleaner.cleanForUniqueCode(regionText);
-                String address = StringCleaner.cleanForUniqueCode(getCellStringValue(row.getCell(8), formatter));
+                String region = OrderIdentity.clean(regionText);
+                String rawAddress = getCellStringValue(row.getCell(8), formatter);
+                String address = OrderIdentity.clean(rawAddress);
                 if (name.isEmpty() || phone.isEmpty() || address.isEmpty()) {
                     continue;
                 }
@@ -128,41 +157,49 @@ public class ExcelService {
                 String detail = fullAddress.substring(region.length());
                 PrintedShipment shipment = new PrintedShipment(fullAddress, region, regionLevels, detail,
                         buildRegionPrefixPattern(regionLevels),
-                        trackingText(row.getCell(19), formatter));
+                        trackingText(row.getCell(19), formatter), OrderIdentity.numbers(regionText + rawAddress),
+                        index + 1, getCellStringValue(row.getCell(14), formatter), getCellDecimal(row.getCell(15), formatter));
                 shipments.computeIfAbsent(new TrackingRecipient(name, phone), key -> new ArrayList<>()).add(shipment);
             }
         }
         return shipments;
     }
 
-    private TrackingMatch matchPrintedShipment(List<PrintedShipment> candidates, String name, String phone, String address) {
-        if (name.isEmpty() || phone.isEmpty() || address.isEmpty()) {
-            return new TrackingMatch(null, "原表姓名、电话或地址缺失");
+    private TrackingMatch matchPrintedShipment(List<PrintedShipment> candidates, OrderIdentity identity) {
+        if (!identity.complete()) {
+            return new TrackingMatch(null, "原表姓名、电话或地址缺失", "未匹配", List.of());
         }
         if (candidates == null) {
-            return new TrackingMatch(null, "未匹配到同名同电话的收件人");
+            return new TrackingMatch(null, "未匹配到同名同电话的收件人", "未匹配", List.of());
         }
+        String address = identity.address();
+        String rule = "完整地址（含清洗及重复前缀归一化）";
         List<PrintedShipment> matches = candidates.stream()
                 .filter(shipment -> shipment.matchesFullAddress(address))
                 .toList();
         if (matches.isEmpty()) {
+            rule = "地址回退（省市区或配送备注兼容）";
             matches = candidates.stream().filter(shipment -> shipment.matchesShortAddress(address)).toList();
             if (matches.stream().map(PrintedShipment::fullAddress).distinct().count() > 1) {
-                return new TrackingMatch(null, "地址匹配到多个收件地址");
+                return new TrackingMatch(null, "地址匹配到多个收件地址", rule, matches);
             }
         }
         if (matches.isEmpty()) {
-            return new TrackingMatch(null, "地址未匹配");
+            return new TrackingMatch(null, "地址未匹配", rule, candidates);
+        }
+        // A punctuation-insensitive hit is only a candidate until numeric boundaries agree.
+        if (matches.stream().anyMatch(s -> !s.numbers().equals(identity.numbers()))) {
+            return new TrackingMatch(null, "地址数字分段不同，需复核门牌或备注", rule, matches);
         }
         List<String> tracking = matches.stream().map(PrintedShipment::tracking)
                 .filter(value -> !value.isBlank()).distinct().toList();
         if (tracking.isEmpty()) {
-            return new TrackingMatch(null, "打单导出表 T 列为空");
+            return new TrackingMatch(null, "打单导出表 T 列为空", rule, matches);
         }
         if (tracking.size() > 1) {
-            return new TrackingMatch(null, "同一收件人地址对应不同单号结果");
+            return new TrackingMatch(null, "同一收件人地址对应不同单号结果", rule, matches);
         }
-        return new TrackingMatch(tracking.get(0), null);
+        return new TrackingMatch(tracking.get(0), null, rule, matches);
     }
 
     private Workbook openOrderWorkbook(MultipartFile file) throws IOException {
@@ -183,17 +220,9 @@ public class ExcelService {
         }
     }
 
-    private void requireTrackingHeaders(Row header, DataFormatter formatter, String message, int... columns) {
-        for (int column : columns) {
-            if (header == null || formatter.formatCellValue(header.getCell(column)).isBlank()) {
-                throw new IllegalArgumentException(message);
-            }
-        }
-    }
-
     private String trackingText(Cell cell, DataFormatter formatter) {
         if (cell != null && cell.getCellType() == CellType.STRING) {
-            return cell.getStringCellValue();
+            return cell.getStringCellValue().trim();
         }
         if (cell != null && cell.getCellType() == CellType.NUMERIC) {
             return org.apache.poi.ss.util.NumberToTextConverter.toText(cell.getNumericCellValue());
@@ -216,11 +245,38 @@ public class ExcelService {
         return candidate;
     }
 
-    private void addTrackingIssue(Sheet issues, String fileName, int rowNumber, String reason) {
-        Row row = issues.createRow(issues.getLastRowNum() + 1);
-        row.createCell(0).setCellValue(fileName);
-        row.createCell(1).setCellValue(rowNumber);
-        row.createCell(2).setCellValue(reason);
+    private void appendReportRow(Sheet sheet, String... values) {
+        Row row = sheet.createRow(sheet.getPhysicalNumberOfRows());
+        for (int col = 0; col < values.length; col++) row.createCell(col).setCellValue(values[col]);
+    }
+
+    private void formatReport(Sheet sheet) {
+        sheet.createFreezePane(0, 1);
+        for (int col = 0; col < sheet.getRow(0).getLastCellNum(); col++) {
+            sheet.setColumnWidth(col, (col == 1 || col == 3 ? 16 : 42) * 256);
+        }
+    }
+
+    private OrderIdentity readIdentity(Row row, DataFormatter formatter) {
+        return OrderIdentity.of(getCellStringValue(row.getCell(9), formatter),
+                trackingText(row.getCell(10), formatter), getCellStringValue(row.getCell(11), formatter));
+    }
+
+    private Map<OrderIdentity, ShipmentProducts> readTrackingProductTotals(MultipartFile[] files, DataFormatter formatter) throws IOException {
+        Map<OrderIdentity, ShipmentProducts> totals = new HashMap<>();
+        for (MultipartFile file : files) {
+            try (Workbook workbook = openOrderWorkbook(file)) {
+                Sheet sheet = workbook.getSheetAt(0);
+                Row header = OrderSheetLayout.orderHeader(sheet, formatter, true);
+                for (int i = header.getRowNum() + 1; i <= sheet.getLastRowNum(); i++) {
+                    Row row = sheet.getRow(i);
+                    if (!isPackOrderRow(row, formatter)) continue;
+                    totals.computeIfAbsent(readIdentity(row, formatter), k -> new ShipmentProducts())
+                            .add(getCellStringValue(row.getCell(3), formatter), getCellDecimal(row.getCell(17), formatter));
+                }
+            }
+        }
+        return totals;
     }
 
     private record TrackingRecipient(String name, String phone) {}
@@ -282,7 +338,8 @@ public class ExcelService {
     }
 
     private record PrintedShipment(String fullAddress, String region, List<String> regionLevels,
-                                   String detail, Pattern regionPrefixPattern, String tracking) {
+                                   String detail, Pattern regionPrefixPattern, String tracking, List<String> numbers,
+                                   int rowNumber, String productDetails, BigDecimal quantity) {
         boolean matchesFullAddress(String address) {
             return fullAddress.equals(normalizeRegionPrefix(address, region, regionLevels));
         }
@@ -298,7 +355,7 @@ public class ExcelService {
         }
     }
 
-    private record TrackingMatch(String tracking, String issue) {}
+    private record TrackingMatch(String tracking, String issue, String rule, List<PrintedShipment> candidates) {}
 
     /**
      * 多文件合并商品明细：保留原列结构，D/N 写入商品*数量，R 写入总数量。
@@ -311,7 +368,9 @@ public class ExcelService {
         try (Workbook output = new XSSFWorkbook();
              ByteArrayOutputStream buffer = new ByteArrayOutputStream()) {
             Sheet result = output.createSheet("合并结果");
-            Map<String, ProductMergeGroup> recipients = new LinkedHashMap<>();
+            Map<OrderIdentity, ProductMergeGroup> recipients = new LinkedHashMap<>();
+            Map<List<String>, List<String>> firstNumbers = new HashMap<>();
+            List<String[]> mergeIssues = new ArrayList<>();
             Map<String, CellStyle> formats = new HashMap<>();
             DataFormatter formatter = new DataFormatter();
             boolean headerCopied = false;
@@ -330,10 +389,7 @@ public class ExcelService {
                             throw new IllegalArgumentException("Excel文件中没有工作表");
                         }
                         Sheet sheet = source.getSheetAt(0);
-                        Row header = sheet.getRow(0);
-                        if (header == null || header.getLastCellNum() < 18) {
-                            throw new IllegalArgumentException("第1行需为表头，列结构至少包含D、J、K、L、N、R列");
-                        }
+                        Row header = OrderSheetLayout.orderHeader(sheet, formatter, false);
                         FormulaEvaluator evaluator = source.getCreationHelper().createFormulaEvaluator();
                         if (!headerCopied) {
                             copyProductMergeRow(header, result.createRow(0), formatter, evaluator, formats);
@@ -344,24 +400,28 @@ public class ExcelService {
                             headerCopied = true;
                         }
 
-                        for (int index = 1; index <= sheet.getLastRowNum(); index++) {
+                        for (int index = header.getRowNum() + 1; index <= sheet.getLastRowNum(); index++) {
                             Row row = sheet.getRow(index);
-                            if (row == null) {
+                            if (!isPackOrderRow(row, formatter)) {
                                 continue;
                             }
                             String contact = formatter.formatCellValue(row.getCell(9), evaluator).trim();
-                            String phone = formatter.formatCellValue(row.getCell(10), evaluator).trim();
+                            String phone = trackingText(row.getCell(10), formatter);
                             String address = formatter.formatCellValue(row.getCell(11), evaluator).trim();
-                            String key = StringCleaner.cleanForUniqueCode(contact + phone + address);
-                            if (key.isEmpty()) {
+                            OrderIdentity key = OrderIdentity.of(contact, phone, address);
+                            if (!key.complete()) {
+                                mergeIssues.add(mergeIssue(file, row, formatter, "姓名、电话或地址缺失，未参与合并"));
                                 continue;
                             }
                             String product = formatter.formatCellValue(row.getCell(3), evaluator).trim();
-                            BigDecimal quantity = getCellDecimal(row.getCell(17), formatter);
-                            if (quantity == null) {
-                                log.warn("商品明细合并：文件{}第{}行商品数量为空或无法解析，按0处理",
-                                        file.getOriginalFilename(), index + 1);
-                                quantity = BigDecimal.ZERO;
+                            if (product.isBlank()) {
+                                throw new IllegalArgumentException(file.getOriginalFilename() + " 第 " + (index + 1) + " 行 D 列商品信息为空");
+                            }
+                            BigDecimal quantity = requirePositiveQuantity(row, formatter, file.getOriginalFilename());
+                            List<String> base = List.of(key.name(), key.phone(), key.address());
+                            List<String> previousNumbers = firstNumbers.putIfAbsent(base, key.numbers());
+                            if (previousNumbers != null && !previousNumbers.equals(key.numbers())) {
+                                mergeIssues.add(mergeIssue(file, row, formatter, "清洗后地址相同但数字分段不同，已保留为独立收件记录"));
                             }
                             ProductMergeGroup group = recipients.get(key);
                             if (group == null) {
@@ -387,9 +447,37 @@ public class ExcelService {
                         .setCellValue(group.total.doubleValue());
             }
             result.createFreezePane(0, 1);
+            if (!mergeIssues.isEmpty()) {
+                Sheet issues = output.createSheet("待复核");
+                appendReportRow(issues, "来源文件", "原表行号", "原因", "商品", "联系人", "电话", "地址", "数量");
+                mergeIssues.forEach(values -> appendReportRow(issues, values));
+                formatReport(issues);
+            }
             output.write(buffer);
             log.info("商品明细合并完成，文件{}个，收件人{}个", files.length, recipients.size());
             return buffer.toByteArray();
+        }
+    }
+
+    private String[] mergeIssue(MultipartFile file, Row row, DataFormatter formatter, String reason) {
+        return new String[]{Objects.toString(file.getOriginalFilename(), "订单文件"), Integer.toString(row.getRowNum() + 1), reason,
+                getCellStringValue(row.getCell(3), formatter), getCellStringValue(row.getCell(9), formatter),
+                trackingText(row.getCell(10), formatter), getCellStringValue(row.getCell(11), formatter),
+                getCellStringValue(row.getCell(17), formatter)};
+    }
+
+    private BigDecimal requirePositiveQuantity(Row row, DataFormatter formatter, String fileName) {
+        BigDecimal quantity = getCellDecimal(row.getCell(17), formatter);
+        if (quantity == null || quantity.signum() <= 0) {
+            throw new IllegalArgumentException(Objects.toString(fileName, "订单文件") + " 第 "
+                    + (row.getRowNum() + 1) + " 行 R 列数量必须是有效正数，不能按0处理");
+        }
+        return quantity;
+    }
+
+    private void requireOrderFields(Row row, DataFormatter formatter) {
+        if (!readIdentity(row, formatter).complete() || getCellStringValue(row.getCell(3), formatter).isBlank()) {
+            throw new IllegalArgumentException("第 " + (row.getRowNum() + 1) + " 行 D、J、K、L 列的商品或收件信息缺失");
         }
     }
 
@@ -424,7 +512,7 @@ public class ExcelService {
     /**
      * 功能三：PDD导入模板转换
      * 
-     * 读取第一个Sheet，第三行是表头，数据从第四行开始
+     * 读取第一个Sheet，自动识别前20行的表头，从下一行开始读取。
      * 从J列(联系人)、K列(电话)、L列(收货地址)、D列(商品信息)、R列(商品数量)提取数据
      * 导出为新Excel：A:收件人, B:手机号, C:收货地址, D:商品信息, E:商品数量
      * 
@@ -436,7 +524,7 @@ public class ExcelService {
             throw new IllegalArgumentException("文件不能为空");
         }
         
-        // 读取源文件数据（第三行是表头，使用headRowNumber(2)）
+        // 自动识别表头，合并结果也可直接转换。
         List<PDDSourceRow> sourceData = readPDDSource(file);
         log.info("PDD模板转换：读取{}行数据", sourceData.size());
         
@@ -459,7 +547,7 @@ public class ExcelService {
              ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.getSheetAt(0);
             DataFormatter formatter = new DataFormatter();
-            Row header = findPackOrderHeader(sheet, formatter);
+            Row header = OrderSheetLayout.orderHeader(sheet, formatter, false);
             int originalLastRow = sheet.getLastRowNum();
             int totalColumn = header.getLastCellNum();
             for (Row row : sheet) {
@@ -484,6 +572,17 @@ public class ExcelService {
                     continue;
                 }
                 int quantity = isPackOrderRow(row, formatter) ? readPackQuantity(row, formatter) : 0;
+                if (quantity > 0) {
+                    requireOrderFields(row, formatter);
+                    ShipmentProducts composition = ShipmentProducts.parse(getCellStringValue(row.getCell(3), formatter));
+                    if (composition != null && composition.productCount() > 1) {
+                        throw new IllegalArgumentException("第 " + (index + 1)
+                                + " 行包含多商品组合明细，请使用合并前的单品订单拆单，暂不自动分配各商品到包裹");
+                    }
+                    if (composition != null && composition.total().compareTo(BigDecimal.valueOf(quantity)) != 0) {
+                        throw new IllegalArgumentException("第 " + (index + 1) + " 行商品明细中的数量与 R 列不一致");
+                    }
+                }
                 int parts = quantity == 0 ? 1 : (quantity - 1) / maxPackQuantity + 1;
                 rows.add(new PackOrderRow(row, index + addedRows, quantity, parts));
                 if (quantity > 0) {
@@ -522,6 +621,9 @@ public class ExcelService {
             for (int i = rows.size() - 1; i >= 0; i--) {
                 PackOrderRow plan = rows.get(i);
                 Row source = plan.source();
+                String originalProduct = getCellStringValue(source.getCell(3), formatter);
+                ShipmentProducts composition = ShipmentProducts.parse(originalProduct);
+                boolean sameSpecification = getCellStringValue(source.getCell(13), formatter).equals(originalProduct);
                 for (int part = plan.parts() - 1; part >= 0; part--) {
                     int destination = plan.firstOutputIndex() + part;
                     Row result = destination == source.getRowNum()
@@ -531,6 +633,10 @@ public class ExcelService {
                         if (split) {
                             int partQuantity = Math.min(maxPackQuantity, plan.quantity() - part * maxPackQuantity);
                             result.getCell(PACK_QUANTITY_COLUMN).setCellValue(partQuantity);
+                            if (composition != null) {
+                                setCellValue(result, 3, composition.singleProductDetail(partQuantity));
+                                if (sameSpecification) setCellValue(result, 13, composition.singleProductDetail(partQuantity));
+                            }
                         }
                         result.createCell(totalColumn).setCellValue(plan.quantity());
                         Cell status = result.createCell(totalColumn + 1);
@@ -549,6 +655,7 @@ public class ExcelService {
                 if (plan.quantity() == 0) {
                     continue;
                 }
+                int exportedTotal = 0;
                 for (int part = 0; part < plan.parts(); part++) {
                     Row row = sheet.getRow(plan.firstOutputIndex() + part);
                     PDDSourceRow data = new PDDSourceRow();
@@ -556,9 +663,13 @@ public class ExcelService {
                     data.setContactPerson(getCellStringValue(row.getCell(9), formatter));
                     data.setPhone(trackingText(row.getCell(10), formatter));
                     data.setAddress(getCellStringValue(row.getCell(11), formatter));
-                    data.setQuantity(Integer.toString(readPackQuantity(row, formatter)));
+                    int partQuantity = readPackQuantity(row, formatter);
+                    exportedTotal += partQuantity;
+                    if (partQuantity > maxPackQuantity) throw new IllegalStateException("拆单数量超过每包上限");
+                    data.setQuantity(Integer.toString(partQuantity));
                     pddSource.add(data);
                 }
+                if (exportedTotal != plan.quantity()) throw new IllegalStateException("拆分前后数量不一致");
             }
             workbook.write(output);
             String extension = workbook instanceof XSSFWorkbook ? ".xlsx" : ".xls";
@@ -566,26 +677,6 @@ public class ExcelService {
                     new ProcessedFile("拆分后的订单表" + extension, output.toByteArray()),
                     new ProcessedFile("PDD导入模板.xlsx", generatePDDExcel(convertToPDDTemplate(pddSource)))));
         }
-    }
-
-    private Row findPackOrderHeader(Sheet sheet, DataFormatter formatter) {
-        for (int index = 0; index <= 1; index++) {
-            Row row = sheet.getRow(index);
-            if (row != null
-                    && matchesPackHeader(row, 3, formatter, "商品名称", "商品信息")
-                    && matchesPackHeader(row, 9, formatter, "联系人", "收件人", "收货人")
-                    && matchesPackHeader(row, 10, formatter, "联系方式", "手机号", "手机号码", "电话", "联系电话")
-                    && matchesPackHeader(row, 11, formatter, "收货地址", "详细地址")
-                    && matchesPackHeader(row, PACK_QUANTITY_COLUMN, formatter, "实际发货数量", "发货数量")) {
-                return row;
-            }
-        }
-        throw new IllegalArgumentException("未在前两行识别到订单表头，请检查 D、J、K、L、R 列");
-    }
-
-    private boolean matchesPackHeader(Row row, int column, DataFormatter formatter, String... names) {
-        String value = StringCleaner.cleanForUniqueCode(formatter.formatCellValue(row.getCell(column)));
-        return Arrays.asList(names).contains(value);
     }
 
     private boolean isPackOrderRow(Row row, DataFormatter formatter) {
@@ -892,46 +983,30 @@ public class ExcelService {
 
     /**
      * 读取PDD源文件数据
-     * 第三行是表头，数据从第四行开始
+     * 自动识别表头，并验证每条订单，避免输出表头或缺失收件信息的行。
      */
     private List<PDDSourceRow> readPDDSource(MultipartFile file) throws IOException {
-        if (file == null || file.isEmpty()) {
-            return new ArrayList<>();
-        }
-        
         List<PDDSourceRow> data = new ArrayList<>();
-        try (InputStream inputStream = file.getInputStream()) {
-            EasyExcel.read(inputStream, PDDSourceRow.class, new com.alibaba.excel.read.listener.ReadListener<PDDSourceRow>() {
-                @Override
-                public void invoke(PDDSourceRow row, com.alibaba.excel.context.AnalysisContext context) {
-                    // 跳过第一行和第二行，第三行是表头（索引2），数据从第四行开始
-                    // EasyExcel会自动跳过表头行，所以实际数据从第四行开始
-                    if (row != null && isValidPDDSourceRow(row)) {
-                        data.add(row);
-                    }
-                }
-                
-                @Override
-                public void doAfterAllAnalysed(com.alibaba.excel.context.AnalysisContext context) {
-                    // 读取完成
-                }
-            })
-            .sheet(0) // 第一个Sheet
-            .headRowNumber(2) // 第三行是表头（索引从0开始，所以是2）
-            .doRead();
+        try (Workbook workbook = openOrderWorkbook(file)) {
+            DataFormatter formatter = new DataFormatter();
+            Sheet sheet = workbook.getSheetAt(0);
+            Row header = OrderSheetLayout.orderHeader(sheet, formatter, false);
+            for (int index = header.getRowNum() + 1; index <= sheet.getLastRowNum(); index++) {
+                Row row = sheet.getRow(index);
+                if (!isPackOrderRow(row, formatter)) continue;
+                requireOrderFields(row, formatter);
+                BigDecimal quantity = requirePositiveQuantity(row, formatter, file.getOriginalFilename());
+                PDDSourceRow source = new PDDSourceRow();
+                source.setProductInfo(getCellStringValue(row.getCell(3), formatter));
+                source.setContactPerson(getCellStringValue(row.getCell(9), formatter));
+                source.setPhone(trackingText(row.getCell(10), formatter));
+                source.setAddress(getCellStringValue(row.getCell(11), formatter));
+                source.setQuantity(quantity.stripTrailingZeros().toPlainString());
+                data.add(source);
+            }
         }
+        if (data.isEmpty()) throw new IllegalArgumentException("表头下没有可转换的订单");
         return data;
-    }
-
-    /**
-     * 判断PDD源文件行是否有效
-     */
-    private boolean isValidPDDSourceRow(PDDSourceRow row) {
-        // 至少有一个非空字段
-        return (row.getContactPerson() != null && !row.getContactPerson().trim().isEmpty()) ||
-               (row.getPhone() != null && !row.getPhone().trim().isEmpty()) ||
-               (row.getAddress() != null && !row.getAddress().trim().isEmpty()) ||
-               (row.getProductInfo() != null && !row.getProductInfo().trim().isEmpty());
     }
 
     /**

@@ -22,7 +22,7 @@ import java.net.URLEncoder;
 @Slf4j
 @RestController
 @RequestMapping("/excel")
-@CrossOrigin(origins = "*", exposedHeaders = {"X-Split-Sheet-Count", "X-Split-Data-Rows"})
+@CrossOrigin(origins = "*", exposedHeaders = {"Content-Disposition", "X-Split-Sheet-Count", "X-Split-Data-Rows"})
 public class ExcelController {
 
     @Autowired
@@ -47,7 +47,7 @@ public class ExcelController {
         return result.isEmpty() ? "download.xlsx" : result;
     }
 
-    /** 多文件合并商品明细：第1行表头，第2行数据，保留原表列结构。 */
+    /** 多文件合并商品明细：自动识别表头，保留原表列结构。 */
     @PostMapping("/merge-product-details")
     public ResponseEntity<byte[]> mergeProductDetails(@RequestParam("files") MultipartFile[] files) {
         try {
@@ -57,7 +57,7 @@ public class ExcelController {
             return ResponseEntity.ok().headers(buildDownloadHeaders(fileName)).body(result);
         } catch (IllegalArgumentException e) {
             log.error("商品明细合并参数错误", e);
-            return ResponseEntity.badRequest().build();
+            return invalidOrder(e);
         } catch (Exception e) {
             log.error("商品明细合并失败", e);
             return ResponseEntity.internalServerError().build();
@@ -105,7 +105,7 @@ public class ExcelController {
     /**
      * 功能三：PDD导入模板转换
      * 
-     * @param file Excel文件，第一个Sheet，第三行是表头
+     * @param file Excel文件，第一个Sheet，自动识别前20行表头
      * @return 转换后的Excel文件
      */
     @PostMapping("/convert-pdd")
@@ -127,8 +127,7 @@ public class ExcelController {
             if (originalFileName != null && originalFileName.contains(".")) {
                 int lastDotIndex = originalFileName.lastIndexOf(".");
                 String nameWithoutExt = originalFileName.substring(0, lastDotIndex);
-                String ext = originalFileName.substring(lastDotIndex);
-                fileName = nameWithoutExt + "-PDD模板导入" + ext;
+                fileName = nameWithoutExt + "-PDD模板导入.xlsx";
             } else {
                 fileName = "PDD模板导入_" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")) + ".xlsx";
             }
@@ -141,7 +140,7 @@ public class ExcelController {
                     
         } catch (IllegalArgumentException e) {
             log.error("PDD模板转换参数错误", e);
-            return ResponseEntity.badRequest().build();
+            return invalidOrder(e);
         } catch (IOException e) {
             log.error("PDD模板转换失败", e);
             return ResponseEntity.internalServerError().build();
@@ -149,6 +148,12 @@ public class ExcelController {
             log.error("PDD模板转换时发生未知错误", e);
             return ResponseEntity.internalServerError().build();
         }
+    }
+
+    private ResponseEntity<byte[]> invalidOrder(IllegalArgumentException error) {
+        return ResponseEntity.badRequest()
+                .contentType(new MediaType("text", "plain", StandardCharsets.UTF_8))
+                .body(error.getMessage().getBytes(StandardCharsets.UTF_8));
     }
 
     /**

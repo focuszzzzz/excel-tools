@@ -5,7 +5,7 @@ import com.alibaba.excel.annotation.ExcelProperty;
 
 /**
  * PDD模板转换 - 源文件行数据
- * 第二行是表头，数据从第三行开始
+ * 表头位置由服务自动识别，数据从表头下一行开始
  * 需要读取：J列(联系人), K列(电话), L列(收货地址), D列(商品信息), R列(商品数量)
  */
 @Data
