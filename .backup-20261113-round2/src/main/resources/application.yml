@@ -1,0 +1,22 @@
+server:
+  port: 8080
+  servlet:
+    context-path: /api
+
+spring:
+  application:
+    name: excel-tools
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 50MB
+
+logging:
+  level:
+    com.dapeng: INFO
+    org.springframework: INFO
+  file:
+    name: logs/excel-tools.log
+    max-size: 10MB
+    max-history: 30
+
