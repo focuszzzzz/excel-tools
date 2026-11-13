@@ -240,16 +240,27 @@ img { display: block; max-width: 100%; }
   width: 168px; pointer-events: none;
 }
 .buddy-figure {
-  position: relative; display: block; width: 168px; padding: 0; line-height: 0;
+  position: relative; display: block; width: 100%; padding: 0; line-height: 0;
   pointer-events: auto; cursor: pointer; transform-origin: 100% 100%;
   transition: transform .18s ease;
+  aspect-ratio: 1 / 1;
 }
 .buddy.is-hot .buddy-figure { transform: scale(1.04); }
-.buddy-figure img {
-  width: 100%; height: auto;
-  transition: opacity .16s ease;
+.buddy.is-pop .buddy-figure { animation: buddy-pop .26s ease; }
+@keyframes buddy-pop {
+  0% { transform: scale(1); }
+  42% { transform: scale(1.04); }
+  100% { transform: scale(1); }
 }
-.buddy-figure.is-out img { opacity: 0; }
+.buddy-layer {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  width: 100%; height: auto;
+  opacity: 0;
+  transition: opacity .24s ease;
+  pointer-events: none;
+  user-select: none;
+}
+.buddy-layer.is-front { opacity: 1; z-index: 1; }
 .bubble {
   position: absolute; right: 0; bottom: calc(100% - 8px);
   width: max-content; max-width: 200px;
@@ -264,7 +275,6 @@ img { display: block; max-width: 100%; }
 .bubble.is-on { opacity: 1; visibility: visible; transform: none; }
 
 .buddy-sm { width: 148px; right: 18px; bottom: 42px; }
-.buddy-sm .buddy-figure { width: 148px; }
 .buddy-sm .bubble { max-width: 186px; padding: 8px 12px; font-size: 12.5px; }
 
 .visually-hidden {
@@ -285,13 +295,20 @@ img { display: block; max-width: 100%; }
   .drops-pair { grid-template-columns: 1fr; }
   .drop { min-height: 160px; }
   .cta { width: 100%; justify-content: center; }
-  .workbench { padding-bottom: 148px; }
-  .buddy, .buddy-sm { width: 96px; right: 8px; bottom: 8px; }
-  .buddy-figure, .buddy-sm .buddy-figure { width: 96px; }
+  .workbench { padding-bottom: 12px; }
+  .buddy, .buddy-sm {
+    position: relative; align-self: flex-end; flex-shrink: 0;
+    width: 112px; right: auto; bottom: auto;
+    margin: 8px 8px 0 auto; z-index: 1;
+  }
   .buddy.is-hot .buddy-figure { transform: none; }
-  .bubble { max-width: min(200px, calc(100vw - 24px)); }
+  .bubble {
+    right: calc(100% + 6px); bottom: 10px;
+    max-width: min(200px, calc(100vw - 148px));
+  }
   .page-top { padding: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .buddy-figure, .buddy-figure img, .bubble { transition: none; }
+  .buddy-figure, .buddy-layer, .bubble { transition: none; }
+  .buddy.is-pop .buddy-figure { animation: none; }
 }

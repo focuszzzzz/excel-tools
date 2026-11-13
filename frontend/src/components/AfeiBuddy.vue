@@ -1,5 +1,8 @@
 <template>
-  <div class="buddy" :class="{ 'buddy-sm': small, 'is-hot': hovering }">
+  <div
+    class="buddy"
+    :class="{ 'buddy-sm': small, 'is-hot': hovering, 'is-pop': popping }"
+  >
     <div
       class="bubble"
       :class="{ 'is-on': showBubble }"
@@ -11,28 +14,36 @@
     <button
       type="button"
       class="buddy-figure"
-      :class="{ 'is-out': fading }"
+      :style="{ aspectRatio: frontAspect }"
       :aria-label="ariaLabel"
       @click="onClick"
       @mouseenter="onEnter"
       @mouseleave="onLeave"
     >
-      <img :src="pose.src" alt="" draggable="false" />
+      <img
+        v-for="layer in layers"
+        :key="layer.slot"
+        class="buddy-layer"
+        :class="{ 'is-front': layer.slot === frontSlot }"
+        :src="layer.src"
+        alt=""
+        draggable="false"
+      />
     </button>
   </div>
 </template>
 
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import wave from '../../../design/img/afei-v5-wave.png'
-import sleep from '../asset/afei/afei-sleep.jpg'
-import doze from '../asset/afei/afei-doze.jpg'
-import pack from '../asset/afei/afei-pack.jpg'
-import thumbsup from '../asset/afei/afei-thumbsup.jpg'
-import think from '../asset/afei/afei-think.jpg'
-import betel from '../asset/afei/afei-betel.jpg'
-import smoke from '../asset/afei/afei-smoke.jpg'
-import lol from '../asset/afei/afei-lol.jpg'
+import wave from '../asset/afei/afei-wave.png'
+import sleep from '../asset/afei/afei-sleep.png'
+import doze from '../asset/afei/afei-doze.png'
+import pack from '../asset/afei/afei-pack.png'
+import thumbsup from '../asset/afei/afei-thumbsup.png'
+import think from '../asset/afei/afei-think.png'
+import betel from '../asset/afei/afei-betel.png'
+import smoke from '../asset/afei/afei-smoke.png'
+import lol from '../asset/afei/afei-lol.png'
 
 const props = defineProps({
   mode: { type: String, required: true },
@@ -42,15 +53,15 @@ const props = defineProps({
 })
 
 const POSES = {
-  wave: { src: wave, name: '招手', line: '你好呀，表格交给我吧～' },
-  think: { src: think, name: '思考', line: '让我看看怎么排…' },
-  pack: { src: pack, name: '打包', line: '单子来了就装箱～' },
-  thumbsup: { src: thumbsup, name: '点赞', line: '搞定！这份没问题' },
-  lol: { src: lol, name: '打游戏', line: '你先传表，我先上把分' },
-  doze: { src: doze, name: '打盹', line: '还在转的话，我先眯一下…' },
-  sleep: { src: sleep, name: '睡觉', line: '你先忙，我睡一会儿' },
-  betel: { src: betel, name: '吃槟榔', line: '先嚼一口，马上帮你处理' },
-  smoke: { src: smoke, name: '抽烟', line: '你先传文件，我抽一口就来' },
+  wave: { src: wave, aspect: '790 / 929', name: '招手', lines: ['你好呀，表格交给我吧～', '来，表给我就行'] },
+  think: { src: think, aspect: '1 / 1', name: '思考', lines: ['让我看看怎么排…', '等我先对一下'] },
+  pack: { src: pack, aspect: '1 / 1', name: '打包', lines: ['单子来了就装箱～', '我来装，你先放着'] },
+  thumbsup: { src: thumbsup, aspect: '1 / 1', name: '点赞', lines: ['搞定！这份没问题', '可以，这单齐了'] },
+  lol: { src: lol, aspect: '1 / 1', name: '打游戏', lines: ['你先传表，我先上把分', '再转一会儿，我先缩着打'] },
+  doze: { src: doze, aspect: '1 / 1', name: '打盹', lines: ['还在转的话，我先眯一下…', '有点困了，表好了叫我'] },
+  sleep: { src: sleep, aspect: '1 / 1', name: '睡觉', lines: ['你先忙，我睡一会儿', '我先躺一下，有单再叫我'] },
+  betel: { src: betel, aspect: '1 / 1', name: '吃槟榔', lines: ['先嚼一口，马上帮你处理', '嚼完这一口就继续'] },
+  smoke: { src: smoke, aspect: '1 / 1', name: '抽烟', lines: ['你先传文件，我抽一口就来', '抽完这口就帮你对'] },
 }
 
 const GREETINGS = {
@@ -64,12 +75,18 @@ const CLICK_POSES = ['wave', 'think', 'pack', 'thumbsup', 'lol', 'doze', 'sleep'
 const RARE_POSES = ['betel', 'smoke']
 
 const poseId = ref(Math.random() < 0.7 ? 'wave' : 'think')
-const lineText = ref(GREETINGS[props.mode] || POSES.wave.line)
-const fading = ref(false)
+const lineText = ref(GREETINGS[props.mode] || POSES.wave.lines[0])
 const hovering = ref(false)
 const bubbleOn = ref(true)
+const popping = ref(false)
+const frontSlot = ref('a')
+const layers = ref([
+  { slot: 'a', src: POSES[poseId.value].src, aspect: POSES[poseId.value].aspect },
+  { slot: 'b', src: POSES[poseId.value].src, aspect: POSES[poseId.value].aspect },
+])
 
 const pose = computed(() => POSES[poseId.value])
+const frontAspect = computed(() => layers.value.find((layer) => layer.slot === frontSlot.value).aspect)
 const showBubble = computed(() => bubbleOn.value || hovering.value)
 const ariaLabel = computed(() => `阿飞，${pose.value.name}。${lineText.value}。点击换个动作`)
 
@@ -77,12 +94,28 @@ let hideTimer = 0
 let longTimer = 0
 let idleTimer = 0
 let fadeTimer = 0
+let fadeGen = 0
+let fading = false
+let queuedSrc = ''
+let queuedAspect = ''
+let queuedPop = false
 
 const waitReduce = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 const pick = (pool) => {
-  const options = pool.filter(id => id !== poseId.value)
+  const options = pool.filter((id) => id !== poseId.value)
   const list = options.length ? options : pool
+  return list[Math.floor(Math.random() * list.length)]
+}
+
+const say = (id) => {
+  if (id === 'wave') {
+    const greeting = GREETINGS[props.mode] || POSES.wave.lines[0]
+    const alt = POSES.wave.lines.find((text) => text !== greeting) || POSES.wave.lines[0]
+    return lineText.value === greeting ? alt : greeting
+  }
+  const options = POSES[id].lines.filter((text) => text !== lineText.value)
+  const list = options.length ? options : POSES[id].lines
   return list[Math.floor(Math.random() * list.length)]
 }
 
@@ -93,21 +126,69 @@ const scheduleBubbleHide = () => {
   }, 4500)
 }
 
-const applyPose = (id, line) => {
-  window.clearTimeout(fadeTimer)
-  const commit = () => {
-    poseId.value = id
-    lineText.value = line
-    bubbleOn.value = true
-    fading.value = false
-    scheduleBubbleHide()
-  }
-  if (waitReduce() || id === poseId.value) {
-    commit()
+const startFade = () => {
+  if (!queuedSrc) {
+    fading = false
     return
   }
-  fading.value = true
-  fadeTimer = window.setTimeout(commit, 160)
+  const nextSrc = queuedSrc
+  const nextAspect = queuedAspect
+  const nextPop = queuedPop
+  queuedSrc = ''
+  queuedAspect = ''
+  queuedPop = false
+  const front = layers.value.find((layer) => layer.slot === frontSlot.value)
+  if (front.src === nextSrc) {
+    fading = false
+    if (queuedSrc) startFade()
+    return
+  }
+  const back = layers.value.find((layer) => layer.slot !== frontSlot.value)
+  back.src = nextSrc
+  back.aspect = nextAspect
+  fading = true
+  popping.value = false
+  const gen = ++fadeGen
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      if (gen !== fadeGen) return
+      frontSlot.value = back.slot
+      popping.value = nextPop
+      window.clearTimeout(fadeTimer)
+      fadeTimer = window.setTimeout(() => {
+        if (gen !== fadeGen) return
+        fading = false
+        popping.value = false
+        if (queuedSrc) startFade()
+      }, 280)
+    })
+  })
+}
+
+const applyPose = (id, line, pop = false) => {
+  const samePose = id === poseId.value
+  poseId.value = id
+  lineText.value = line
+  bubbleOn.value = true
+  scheduleBubbleHide()
+  if (samePose) return
+  const next = POSES[id]
+  if (waitReduce()) {
+    window.clearTimeout(fadeTimer)
+    fadeGen += 1
+    fading = false
+    queuedSrc = ''
+    queuedPop = false
+    popping.value = false
+    const front = layers.value.find((layer) => layer.slot === frontSlot.value)
+    front.src = next.src
+    front.aspect = next.aspect
+    return
+  }
+  queuedSrc = next.src
+  queuedAspect = next.aspect
+  queuedPop = queuedPop || pop
+  if (!fading) startFade()
 }
 
 const armIdle = () => {
@@ -116,7 +197,7 @@ const armIdle = () => {
   idleTimer = window.setTimeout(() => {
     if (props.processing || !props.succeeded) return
     const id = pick(['doze', 'sleep'])
-    applyPose(id, POSES[id].line)
+    applyPose(id, say(id))
   }, wait)
 }
 
@@ -124,34 +205,31 @@ const enterWelcome = () => {
   window.clearTimeout(longTimer)
   window.clearTimeout(idleTimer)
   const id = Math.random() < 0.7 ? 'wave' : 'think'
-  applyPose(id, GREETINGS[props.mode] || POSES.wave.line)
+  applyPose(id, GREETINGS[props.mode] || POSES.wave.lines[0])
 }
 
 const enterProcessing = () => {
   window.clearTimeout(idleTimer)
   window.clearTimeout(longTimer)
   const id = pick(['think', 'pack', 'lol'])
-  applyPose(id, POSES[id].line)
+  applyPose(id, say(id))
   longTimer = window.setTimeout(() => {
     if (!props.processing) return
     const next = pick(['lol', 'doze'])
-    applyPose(next, POSES[next].line)
+    applyPose(next, say(next))
   }, 8000)
 }
 
 const enterSuccess = () => {
   window.clearTimeout(longTimer)
-  applyPose('thumbsup', POSES.thumbsup.line)
+  applyPose('thumbsup', say('thumbsup'))
   armIdle()
 }
 
 const onClick = () => {
-  const rare = Math.random() < 0.2
+  const rare = Math.random() < 0.08
   const id = rare ? pick(RARE_POSES) : pick(CLICK_POSES)
-  const line = id === 'wave'
-    ? (lineText.value === POSES.wave.line ? (GREETINGS[props.mode] || POSES.wave.line) : POSES.wave.line)
-    : POSES[id].line
-  applyPose(id, line)
+  applyPose(id, say(id), true)
   if (props.succeeded && !props.processing) armIdle()
 }
 
@@ -161,7 +239,8 @@ const onEnter = () => {
 
 const onLeave = (event) => {
   const next = event.relatedTarget
-  if (next instanceof Node && event.currentTarget.parentElement?.contains(next)) return
+  const buddy = event.currentTarget.closest('.buddy')
+  if (next instanceof Node && buddy?.contains(next)) return
   hovering.value = false
 }
 
@@ -170,7 +249,7 @@ const onPageActivity = (event) => {
   if (buddy?.contains(event.target)) return
   if (props.processing || !props.succeeded) return
   if (poseId.value === 'doze' || poseId.value === 'sleep') {
-    applyPose('thumbsup', POSES.thumbsup.line)
+    applyPose('thumbsup', say('thumbsup'))
   }
   armIdle()
 }
@@ -201,6 +280,7 @@ onUnmounted(() => {
   window.clearTimeout(longTimer)
   window.clearTimeout(idleTimer)
   window.clearTimeout(fadeTimer)
+  fadeGen += 1
   document.removeEventListener('pointerdown', onPageActivity)
   document.removeEventListener('keydown', onPageActivity)
 })
