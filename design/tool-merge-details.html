@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>多文件合并（商品明细）</title>
+<link rel="stylesheet" href="style-a-shared.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="header">
+      <div class="brand">
+        <img class="brand-avatar" src="img/afei-avatar.png" alt="阿飞">
+        <div class="brand-name">阿飞<span>Excel 专用工具</span></div>
+      </div>
+      <div class="nav-pill">Excel 工具</div>
+    </header>
+    <main class="main">
+      <div class="page-top">
+        <div>
+          <div class="eyebrow">Excel 工具 / 表格处理</div>
+          <h1 class="card-title">多文件合并（商品明细）</h1>
+          <p class="page-sub">按收件人汇总多张订单，保留各项商品与数量</p>
+        </div>
+        <div class="file-meta">.xlsx  /  .xls</div>
+      </div>
+      <section class="card">
+        <aside class="side">
+          <div class="nav-heading">处理工具 · 4 项</div>
+          <div class="tools">
+            <div class="tool"><span class="ico" style="background:#FFE0D0;color:#C45A32"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 4h7l5 5v11H8z"/><path d="M15 4v5h5"/><path d="M9 14h6M9 18h4"/></svg></span>PDD 导入模板转换</div>
+            <div class="tool active"><span class="ico" style="background:#E7F3E8;color:#3A8F5C"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="7" width="10" height="12" rx="2"/><rect x="11" y="4" width="10" height="12" rx="2"/></svg></span>多文件合并（商品明细）</div>
+            <div class="tool"><span class="ico" style="background:#E7F0FB;color:#3D6EC9"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 12h10"/><path d="M10 6l6 6-6 6"/><rect x="16" y="6" width="4" height="12" rx="1"/></svg></span>合并订单单号回填</div>
+            <div class="tool"><span class="ico" style="background:#FFF0D6;color:#C47A16"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 17h16"/><path d="M8 7c2 2.5 2 7.5 0 10M16 7c-2 2.5-2 7.5 0 10"/></svg></span>拆单、生成 PDD 导入模板</div>
+          </div>
+          <p class="side-note">先选一个工具，再把表格交给阿飞就好啦</p>
+        </aside>
+        <div class="content">
+          <div class="guide-meta"><div><b>读取</b>各文件第一个 Sheet，自动识别表头</div><div><b>输出</b>Excel · 合并结果及待复核记录（如有）</div></div>
+          <div class="cols cols-4">
+            <div class="col"><code>D</code><span>商品明细（输出）</span></div>
+            <div class="col"><code>J / K / L</code><span>联系人 / 电话 / 地址</span></div>
+            <div class="col"><code>N</code><span>商品规格（输出）</span></div>
+            <div class="col"><code>R</code><span>总数量（输出）</span></div>
+          </div>
+          <div class="steps"><span class="step"><i>1</i>识别多表表头</span><span class="step"><i>2</i>按收件人合并</span><span class="step"><i>3</i>导出结果与待复核</span></div>
+          <div class="rules">
+            <div class="rules-head">
+              <span class="rules-label"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.2" y="2.8" width="9.6" height="10.4" rx="1.6"/><path d="M6 6.2h4M6 8.5h4M6 10.8h2.4"/></svg>处理规则</span>
+              <span class="rules-more">查看完整规则</span>
+            </div>
+            <ul>
+            <li>每个文件读第一个 Sheet，前 20 行自动找表头；最多 20 个文件</li>
+            <li>按联系人、电话、清洗后的地址（含地址数字分段）识别同一收件人，分段不同不会混在一起</li>
+            <li>相同商品累加数量；D、N 输出更完整明细，R 输出总量；缺收件信息的记录进待复核 Sheet</li>
+            </ul>
+          </div>
+          <div class="drop">
+            <svg class="drop-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V5m0 0L8.5 8.5M12 5l3.5 3.5"/><path d="M6 17.5V19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-1.5"/></svg>
+            <p>把多个订单文件拖到这里，或 <em>选择文件</em></p>
+            <small>.xlsx、.xls · 最多 20 个文件</small>
+          </div>
+          <div class="filechips">
+            <div class="filechip"><i></i>订单-店铺A.xlsx</div>
+            <div class="filechip"><i></i>订单-店铺B.xlsx</div>
+            <div class="filechip"><i></i>订单-店铺C.xlsx</div>
+          </div>
+          <div class="actions">
+            <button class="cta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10"/><path d="M8 10l4 4 4-4"/><path d="M5 18h14"/></svg>合并商品明细并下载</button>
+          </div>
+        </div>
+      </section>
+    </main>
+    <footer class="footer"><span>阿飞 Excel 专用工具 / 表格整理工作台</span></footer>
+  </div>
+  <div class="buddy">
+    <div class="bubble">多张表也可以一起丢给我～</div>
+    <img src="img/afei-v5-wave.png" alt="阿飞">
+  </div>
+</body>
+</html>

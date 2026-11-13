@@ -1,293 +1,301 @@
 <template>
-  <div class="excel-processor">
-    <el-card class="main-card" shadow="never">
-      <template #header>
-        <div class="card-header">
-          <div>
-            <p class="page-eyebrow">Excel工具 / 表格处理</p>
-            <h1 class="card-title">{{ activeTool.title }}</h1>
-            <p class="page-subtitle">{{ activeTool.summary }}</p>
-          </div>
-          <span class="header-meta">.xlsx / .xls</span>
-        </div>
-      </template>
+  <div class="workbench">
+    <div class="page-top">
+      <div>
+        <div class="eyebrow">Excel 工具 / 表格处理</div>
+        <h1 class="card-title">{{ activeTool.title }}</h1>
+        <p class="page-sub">{{ activeTool.summary }}</p>
+      </div>
+      <div class="file-meta">.xlsx  /  .xls</div>
+    </div>
 
-      <!-- 功能选择 -->
-      <aside class="mode-selection" aria-label="处理工具">
+    <section class="card">
+      <aside class="side" aria-label="处理工具">
         <p class="nav-heading">处理工具 · {{ toolModes.length }} 项</p>
-        <el-radio-group v-model="selectedMode" :disabled="processing" aria-label="选择处理功能" @change="handleModeChange">
-          <el-radio-button v-for="tool in toolModes" :key="tool.mode" :label="tool.mode">{{ tool.title }}</el-radio-button>
-        </el-radio-group>
-        <p class="nav-note">先选择处理工具，再按列定义准备文件</p>
+        <div class="tools">
+          <button
+            v-for="tool in toolModes"
+            :key="tool.mode"
+            type="button"
+            class="tool"
+            :class="{ active: selectedMode === tool.mode }"
+            :aria-pressed="selectedMode === tool.mode"
+            :disabled="processing"
+            @click="selectMode(tool.mode)"
+          >
+            <span class="ico" :style="{ background: tool.iconBg, color: tool.iconColor }">
+              <ToolIcon :name="tool.icon" />
+            </span>
+            {{ tool.title }}
+          </button>
+        </div>
+        <p class="side-note">先选一个工具，再把表格交给阿飞就好啦</p>
       </aside>
 
-      <!-- PDD导入模板转换模式 -->
-      <div v-if="selectedMode === 'pdd'" class="upload-section">
-        <div class="mode-description">
-          <ToolGuide
-            :columns="activeTool.columns"
-            :input="activeTool.input"
-            :output="activeTool.output"
-            description="读取第一个 Sheet，自动在前20行识别表头，从下一行开始转换，无需手动删除顶部标题或说明。D、J、K、L、R 列分别为商品、联系人、电话、地址、数量，缺失或异常时会提示原表行号。合并结果可直接转换，输出为 .xlsx。"
-          />
-        </div>
-
-        <div class="upload-item">
-          <el-upload
-            ref="uploadPDDFile"
-            :auto-upload="false"
-            :on-change="handlePDDFileChange"
-            :on-remove="handlePDDFileRemove"
-            :limit="1"
-            accept=".xlsx,.xls"
-            drag
-          >
-            <el-icon class="el-icon--upload"><Upload /></el-icon>
-            <div class="el-upload__text">
-              拖入 Excel 文件，或<em>选择文件</em>
-            </div>
-            <template #tip>
-              <div class="el-upload__tip">
-                支持 .xlsx、.xls · 第一个 Sheet，自动识别前20行表头
-              </div>
-            </template>
-          </el-upload>
-        </div>
-
-        <div class="action-section">
-          <el-button
-            type="primary"
-            size="large"
-            :loading="processing"
-            :disabled="!canProcessPDD"
-            @click="handlePDDConvert"
-            class="process-button"
-          >
-            <el-icon v-if="!processing"><download /></el-icon>
-            {{ processing ? '处理中...' : '开始转换并下载' }}
-          </el-button>
-        </div>
-      </div>
-
-      <!-- 多文件合并并保留商品明细 -->
-      <div v-if="selectedMode === 'merge-product-details'" class="upload-section">
-        <div class="mode-description">
-          <ToolGuide
-            :columns="activeTool.columns"
-            :input="activeTool.input"
-            :output="activeTool.output"
-            description="各文件读取第一个 Sheet，自动识别前20行表头。按联系人、电话、清洗后的地址及地址数字分段识别收件人；数字分段不同不会混合。商品名取 D 列，仅去首尾空格，相同商品累加；D、N 输出商品*数量明细，R 输出总量。其他字段取首条记录，公式按结果导出。缺失收件信息的记录列入待复核 Sheet；数量无效时提示行号，停止处理。"
-          />
-        </div>
-
-        <div class="upload-item">
-          <el-upload
-            :auto-upload="false"
-            :on-change="handleProductMergeFilesChange"
-            :on-remove="handleProductMergeFilesChange"
-            :on-exceed="handleProductMergeFilesExceed"
-            :file-list="productMergeFiles"
-            :disabled="processing"
-            :limit="20"
-            accept=".xlsx,.xls"
-            drag
-            multiple
-          >
-            <el-icon class="el-icon--upload"><Upload /></el-icon>
-            <div class="el-upload__text">拖入多个订单文件，或<em>选择文件</em></div>
-            <template #tip>
-              <div class="el-upload__tip">.xlsx / .xls · 最多 20 个文件，自动识别前20行表头</div>
-            </template>
-          </el-upload>
-        </div>
-        <p v-if="productMergeFiles.length" class="files-count">已选择 {{ productMergeFiles.length }} 个文件</p>
-
-        <div class="action-section">
-          <el-button
-            type="primary"
-            size="large"
-            :loading="processing"
-            :disabled="!canProcessProductMerge"
-            @click="handleProductMerge"
-            class="process-button"
-          >
-            <el-icon v-if="!processing"><download /></el-icon>
-            {{ processing ? '正在合并…' : '合并商品明细并下载' }}
-          </el-button>
-        </div>
-      </div>
-
-      <div v-if="selectedMode === 'merged-order-tracking'" class="upload-section">
-        <div class="mode-description">
-          <ToolGuide
-            :columns="activeTool.columns"
-            :input="activeTool.input"
-            :output="activeTool.output"
-            description="各文件自动识别前20行表头。按姓名、电话及地址匹配，兼容拼多多的标点、配送备注和省市区变化，地址数字分段不同则复核。用 O 列规格、P 列数量核对原订单汇总；只上传部分原订单会标记校验不足。T 列整串单号写回原订单 S 列，已有不同单号或公式不覆盖。ZIP 包含处理报告，异常行另附待复核清单。"
-          />
-        </div>
-        <div class="upload-item">
-          <el-upload
-            v-model:file-list="printedOrderFiles"
-            :auto-upload="false"
-            :disabled="processing"
-            :limit="1"
-            accept=".xlsx,.xls"
-            drag
-          >
-            <el-icon class="el-icon--upload"><Upload /></el-icon>
-            <div class="el-upload__text">拖入打单导出表，或<em>选择文件</em></div>
-            <template #tip>
-              <div class="el-upload__tip">1 个 Excel 文件，自动识别表头，T 列为快递单号</div>
-            </template>
-          </el-upload>
-        </div>
-        <div class="upload-item">
-          <el-upload
-            v-model:file-list="originalOrderFiles"
-            :auto-upload="false"
-            :disabled="processing"
-            :limit="20"
-            accept=".xlsx,.xls"
-            drag
-            multiple
-          >
-            <el-icon class="el-icon--upload"><Upload /></el-icon>
-            <div class="el-upload__text">拖入合并前的原始订单，或<em>选择文件</em></div>
-            <template #tip>
-              <div class="el-upload__tip">最多 20 个 Excel 文件，自动识别表头，S 列为回填位置</div>
-            </template>
-          </el-upload>
-        </div>
-        <div class="action-section">
-          <el-button
-            type="primary"
-            size="large"
-            :loading="processing"
-            :disabled="!canFillMergedOrderTracking"
-            @click="handleFillMergedOrderTracking"
-            class="process-button"
-          >
-            <el-icon v-if="!processing"><download /></el-icon>
-            {{ processing ? '正在回填…' : '回填单号并下载 ZIP' }}
-          </el-button>
-        </div>
-      </div>
-
-      <div v-if="selectedMode === 'split-order-packs'" class="upload-section">
+      <div class="content" :class="{ 'content-tight': selectedMode === 'merged-order-tracking' }">
         <ToolGuide
+          :key="selectedMode"
           :columns="activeTool.columns"
           :input="activeTool.input"
           :output="activeTool.output"
-          description="自动识别前20行表头，逐行按 R 列数量拆单，满包在前，余数在后。保留顶部内容，末尾追加拆分前的总数量和是否拆分。PDD 模板与拆分行逐条对应，核对数量守恒。请使用单品订单，暂不自动拆分包含多商品的组合明细。"
+          :description="activeTool.description"
+          :steps="activeTool.steps"
+          :rules="activeTool.rules"
+          :layout="activeTool.layout"
         />
-        <div class="upload-item">
-          <el-upload
-            v-model:file-list="packOrderFiles"
-            :auto-upload="false"
-            :disabled="processing"
-            :limit="1"
-            accept=".xlsx,.xls"
-            drag
-          >
-            <el-icon class="el-icon--upload"><Upload /></el-icon>
-            <div class="el-upload__text">拖入原始订单表，或<em>选择文件</em></div>
-            <template #tip>
-              <div class="el-upload__tip">1 个 Excel 文件，自动识别前20行表头</div>
-            </template>
-          </el-upload>
-        </div>
-        <el-form-item label="每包最多份数" for="max-pack-quantity">
-          <el-input-number
-            id="max-pack-quantity"
-            v-model="maxPackQuantity"
-            :min="1"
-            :max="2147483647"
-            :precision="0"
-            :disabled="processing"
-          />
-        </el-form-item>
-        <div class="action-section">
-          <el-button
-            type="primary"
-            size="large"
-            :loading="processing"
-            :disabled="!canSplitOrderPacks"
-            @click="handleSplitOrderPacks"
-            class="process-button"
-          >
-            <el-icon v-if="!processing"><download /></el-icon>
-            {{ processing ? '正在处理…' : '拆单并下载 ZIP' }}
-          </el-button>
-        </div>
-      </div>
 
-      <div v-if="processTime" class="process-info">
-        <el-alert
-          :title="`处理完成 · 耗时：${processTime}ms`"
-          type="success"
-          :closable="false"
-          show-icon
-        />
+        <template v-if="selectedMode === 'pdd'">
+          <DropZone
+            :disabled="processing"
+            lead="把 Excel 拖到这里"
+            hint="支持 .xlsx、.xls · 阿飞会自动认出表头"
+            @files="addPddFiles"
+          />
+          <div v-if="pddFile" class="filechips">
+            <FileChip :name="pddFile.name" :disabled="processing" @remove="handlePDDFileRemove" />
+          </div>
+          <div class="actions">
+            <button type="button" class="cta" :disabled="!canProcessPDD" @click="handlePDDConvert">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v10" /><path d="M8 10l4 4 4-4" /><path d="M5 18h14" /></svg>
+              {{ processing ? '处理中...' : '开始转换并下载' }}
+            </button>
+          </div>
+        </template>
+
+        <template v-else-if="selectedMode === 'merge-product-details'">
+          <DropZone
+            multiple
+            :disabled="processing"
+            lead="把多个订单文件拖到这里"
+            hint=".xlsx、.xls · 最多 20 个文件"
+            @files="addProductMergeFiles"
+          />
+          <div v-if="productMergeFiles.length" class="filechips">
+            <FileChip
+              v-for="file in productMergeFiles"
+              :key="file.uid"
+              :name="file.name"
+              :disabled="processing"
+              @remove="removeProductMergeFile(file.uid)"
+            />
+          </div>
+          <div class="actions">
+            <button type="button" class="cta" :disabled="!canProcessProductMerge" @click="handleProductMerge">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v10" /><path d="M8 10l4 4 4-4" /><path d="M5 18h14" /></svg>
+              {{ processing ? '正在合并…' : '合并商品明细并下载' }}
+            </button>
+          </div>
+        </template>
+
+        <template v-else-if="selectedMode === 'merged-order-tracking'">
+          <div class="drops-pair">
+            <div class="drop-unit">
+              <DropZone
+                :disabled="processing"
+                tag-index="1"
+                tag-label="订单导出表"
+                lead="拖入订单导出表"
+                hint="1 个 Excel 文件 · T 列为快递单号"
+                @files="addPrintedFiles"
+              />
+              <div class="filechips">
+                <FileChip
+                  v-for="file in printedOrderFiles"
+                  :key="file.uid"
+                  :name="file.name"
+                  :disabled="processing"
+                  @remove="removePrintedFile(file.uid)"
+                />
+              </div>
+            </div>
+            <div class="drop-unit">
+              <DropZone
+                multiple
+                :disabled="processing"
+                tag-index="2"
+                tag-label="原始订单"
+                lead="拖入合并前的原始订单"
+                hint="最多 20 个文件 · S 列为回填位置"
+                @files="addOriginalFiles"
+              />
+              <div class="filechips">
+                <FileChip
+                  v-for="file in originalOrderFiles"
+                  :key="file.uid"
+                  :name="file.name"
+                  :disabled="processing"
+                  @remove="removeOriginalFile(file.uid)"
+                />
+              </div>
+            </div>
+          </div>
+          <div class="actions">
+            <button type="button" class="cta" :disabled="!canFillMergedOrderTracking" @click="handleFillMergedOrderTracking">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v10" /><path d="M8 10l4 4 4-4" /><path d="M5 18h14" /></svg>
+              {{ processing ? '正在回填…' : '回填单号并下载 ZIP' }}
+            </button>
+          </div>
+        </template>
+
+        <template v-else-if="selectedMode === 'split-order-packs'">
+          <DropZone
+            :disabled="processing"
+            lead="拖入原始订单表"
+            hint="1 个 Excel 文件 · 自动识别前 20 行表头"
+            @files="addPackFiles"
+          />
+          <div v-if="packOrderFiles.length" class="filechips">
+            <FileChip
+              v-for="file in packOrderFiles"
+              :key="file.uid"
+              :name="file.name"
+              :disabled="processing"
+              @remove="removePackFile(file.uid)"
+            />
+          </div>
+          <div class="stepper-row">
+            <span class="stepper-label" id="max-pack-quantity-label">每包最多份数</span>
+            <div class="stepper" role="group" aria-labelledby="max-pack-quantity-label">
+              <button type="button" class="stepper-btn" aria-label="减少" :disabled="processing || maxPackQuantity <= 1" @click="changePackQuantity(-1)">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3.5 8h9" /></svg>
+              </button>
+              <span id="max-pack-quantity" class="stepper-val">{{ maxPackQuantity }}</span>
+              <button type="button" class="stepper-btn plus" aria-label="增加" :disabled="processing || maxPackQuantity >= packQuantityMax" @click="changePackQuantity(1)">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3.5 8h9M8 3.5v9" /></svg>
+              </button>
+            </div>
+          </div>
+          <div class="actions">
+            <button type="button" class="cta" :disabled="!canSplitOrderPacks" @click="handleSplitOrderPacks">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v10" /><path d="M8 10l4 4 4-4" /><path d="M5 18h14" /></svg>
+              {{ processing ? '正在处理…' : '拆单并下载 ZIP' }}
+            </button>
+          </div>
+        </template>
+
+        <p v-if="processTime" class="process-info">处理完成 · 耗时：{{ processTime }}ms</p>
       </div>
-    </el-card>
+    </section>
+
+    <AfeiBuddy
+      :key="selectedMode"
+      :mode="selectedMode"
+      :small="selectedMode === 'merged-order-tracking'"
+      :processing="processing"
+      :succeeded="processTime != null && !processing"
+    />
   </div>
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Upload, Document, Download } from '@element-plus/icons-vue'
 import axios from 'axios'
 import apiConfig from '../config/api'
 import ToolGuide from './ToolGuide.vue'
+import ToolIcon from './ToolIcon.vue'
+import DropZone from './DropZone.vue'
+import FileChip from './FileChip.vue'
+import AfeiBuddy from './AfeiBuddy.vue'
 
-// 配置axios
 const axiosInstance = axios.create({
   baseURL: apiConfig.baseURL,
   timeout: apiConfig.timeout
 })
 
 const selectedMode = ref('pdd')
+const packQuantityMax = 2147483647
 
 // 保持现有功能顺序；列字母直接对应实际文件中的位置。
 const toolModes = [
   {
-    mode: 'pdd', title: 'PDD导入模板转换',
-    summary: '提取订单中的收件与商品信息，转换为 PDD 导入格式',
-    input: '第一个 Sheet，自动识别前20行表头', output: 'Excel · PDD 导入模板',
-    columns: [['D', '商品信息'], ['J', '联系人'], ['K', '电话'], ['L', '收货地址'], ['R', '商品数量']]
+    mode: 'pdd',
+    icon: 'pdd',
+    iconBg: '#FFE0D0',
+    iconColor: '#C45A32',
+    title: 'PDD 导入模板转换',
+    summary: '提取订单里的收件和商品信息，转换成 PDD 导入格式',
+    input: '第一个 Sheet，自动识别前 20 行表头',
+    output: 'Excel · PDD 导入模板',
+    layout: '',
+    columns: [['D', '商品信息'], ['J', '联系人'], ['K', '电话'], ['L', '收货地址'], ['R', '商品数量']],
+    steps: ['自动识别表头', '按列映射转换', '导出 Excel'],
+    rules: [
+      '读第一个 Sheet，前 20 行自动找表头，从下一行开始转，不用先删顶部说明',
+      'D / J / K / L / R 分别对应商品、联系人、电话、地址、数量',
+      '缺失或异常会提示行号；合并结果也可直接转换，导出 .xlsx',
+    ],
+    description: '读取第一个 Sheet，自动在前20行识别表头，从下一行开始转换，无需手动删除顶部标题或说明。D、J、K、L、R 列分别为商品、联系人、电话、地址、数量，缺失或异常时会提示原表行号。合并结果可直接转换，输出为 .xlsx。',
   },
   {
-    mode: 'merge-product-details', title: '多文件合并（商品明细）',
+    mode: 'merge-product-details',
+    icon: 'merge',
+    iconBg: '#E7F3E8',
+    iconColor: '#3A8F5C',
+    title: '多文件合并（商品明细）',
     summary: '按收件人汇总多张订单，保留各项商品与数量',
-    input: '各文件第一个 Sheet，自动识别表头', output: 'Excel · 合并结果及待复核记录（如有）',
-    columns: [['D', '商品明细（输出）'], ['J / K / L', '联系人 / 电话 / 地址'], ['N', '商品规格（输出）'], ['R', '总数量（输出）']]
+    input: '各文件第一个 Sheet，自动识别表头',
+    output: 'Excel · 合并结果及待复核记录（如有）',
+    layout: 'cols-4',
+    columns: [['D', '商品明细（输出）'], ['J / K / L', '联系人 / 电话 / 地址'], ['N', '商品规格（输出）'], ['R', '总数量（输出）']],
+    steps: ['识别多表表头', '按收件人合并', '导出结果与待复核'],
+    rules: [
+      '每个文件读第一个 Sheet，前 20 行自动找表头；最多 20 个文件',
+      '按联系人、电话、清洗后的地址（含地址数字分段）识别同一收件人，分段不同不会混在一起',
+      '相同商品累加数量；D、N 输出更完整明细，R 输出总量；缺收件信息的记录进待复核 Sheet',
+    ],
+    description: '各文件读取第一个 Sheet，自动识别前20行表头。按联系人、电话、清洗后的地址及地址数字分段识别收件人；数字分段不同不会混合。商品名取 D 列，仅去首尾空格，相同商品累加；D、N 输出商品*数量明细，R 输出总量。其他字段取首条记录，公式按结果导出。缺失收件信息的记录列入待复核 Sheet；数量无效时提示行号，停止处理。',
   },
   {
-    mode: 'merged-order-tracking', title: '合并订单单号回填',
-    summary: '将打单导出表的整串单号写回合并前的原始订单',
-    input: '打单导出表与原始订单均自动识别表头',
+    mode: 'merged-order-tracking',
+    icon: 'tracking',
+    iconBg: '#E7F0FB',
+    iconColor: '#3D6EC9',
+    title: '合并订单单号回填',
+    summary: '将订单导出表的整单单号写回合并前的原始订单',
+    input: '订单导出表与原始订单均自动识别表头',
     output: 'ZIP · 回填订单、处理报告及待复核清单（如有）',
-    columns: [['F → J', '收件人 / 联系人'], ['G → K', '联系方式'], ['H / I → L', '省市区 / 详细地址'], ['T → S', '整串快递单号']]
+    layout: 'cols-4',
+    columns: [['F ~ J', '收件人 / 联系人'], ['G ~ K', '联系方式'], ['H / I ~ L', '省市区 / 详细地址'], ['T ~ S', '整单快递单号']],
+    steps: ['对齐两份表头', '按收件信息匹配', '回填单号并打包 ZIP'],
+    rules: [
+      '按姓名、电话和地址匹配，兼容拼多多备注和省市区差异；地址数字分段不同则不匹配',
+      '用规格、数量核对原订单汇总；T 列整单单号写回原订单 S 列，已有不同单号或公式不覆盖',
+      'ZIP 含处理报告，异常行另附待复核清单',
+    ],
+    description: '各文件自动识别前20行表头。按姓名、电话及地址匹配，兼容拼多多的标点、配送备注和省市区变化，地址数字分段不同则复核。用 O 列规格、P 列数量核对原订单汇总；只上传部分原订单会标记校验不足。T 列整串单号写回原订单 S 列，已有不同单号或公式不覆盖。ZIP 包含处理报告，异常行另附待复核清单。',
   },
   {
-    mode: 'split-order-packs', title: '拆单、生成PDD导入模板',
+    mode: 'split-order-packs',
+    icon: 'split',
+    iconBg: '#FFF0D6',
+    iconColor: '#C47A16',
+    title: '拆单、生成 PDD 导入模板',
     summary: '按每包份数上限拆单，再用拆分结果生成 PDD 导入模板',
-    input: '1 个订单文件，第一个 Sheet', output: 'ZIP · 拆分后的订单表及 PDD 导入模板',
-    columns: [['D', '商品名称'], ['J / K / L', '联系人 / 电话 / 地址'], ['R', '实际发货数量']]
+    input: '1 个订单文件，第一个 Sheet',
+    output: 'ZIP · 拆分后的订单表及 PDD 导入模板',
+    layout: 'cols-3',
+    columns: [['D', '商品名称'], ['J / K / L', '联系人 / 电话 / 地址'], ['R', '实际发货数量']],
+    steps: ['识别表头', '按每包份数拆单', '生成模板并打包 ZIP'],
+    rules: [
+      '逐行按 R 列数量拆单：满包在前，余数在后；保留原表顶部内容',
+      '拆分后数量守恒，PDD 模板与拆分行逐条对应',
+      '请使用单品订单；暂不自动拆分含多商品的组合单',
+    ],
+    description: '自动识别前20行表头，逐行按 R 列数量拆单，满包在前，余数在后。保留顶部内容，末尾追加拆分前的总数量和是否拆分。PDD 模板与拆分行逐条对应，核对数量守恒。请使用单品订单，暂不自动拆分包含多商品的组合明细。',
   },
 ]
 const activeTool = computed(() => toolModes.find(tool => tool.mode === selectedMode.value))
 
+watch(activeTool, (tool) => {
+  if (tool?.title) document.title = tool.title
+}, { immediate: true })
+
 const processing = ref(false)
 const processTime = ref(null)
 
-// PDD导入模板转换模式的文件
 const pddFile = ref(null)
-
 const productMergeFiles = ref([])
-
 const printedOrderFiles = ref([])
 const originalOrderFiles = ref([])
 const packOrderFiles = ref([])
@@ -310,8 +318,13 @@ const canSplitOrderPacks = computed(() => {
     && maxPackQuantity.value > 0 && !processing.value
 })
 
+const selectMode = (mode) => {
+  if (processing.value || selectedMode.value === mode) return
+  selectedMode.value = mode
+  handleModeChange()
+}
+
 const handleModeChange = () => {
-  // 切换模式时清空文件
   pddFile.value = null
   productMergeFiles.value = []
   printedOrderFiles.value = []
@@ -320,13 +333,90 @@ const handleModeChange = () => {
   processTime.value = null
 }
 
-// PDD导入模板转换模式的文件处理
-const handlePDDFileChange = (file) => {
-  pddFile.value = file.raw
+const toUploadFile = (file) => ({
+  name: file.name,
+  raw: file,
+  uid: `${Date.now()}-${file.size}-${file.name}-${Math.random().toString(36).slice(2, 8)}`,
+})
+
+const pickFiles = (fileList, { limit, currentLength, onExceed }) => {
+  const incoming = [...(fileList || [])]
+  const accepted = incoming.filter(file => /\.xlsx?$/i.test(file.name))
+  if (!accepted.length) {
+    if (incoming.length) ElMessage.warning('请选择 .xlsx 或 .xls 文件')
+    return []
+  }
+  const room = limit - currentLength
+  if (accepted.length > room) onExceed?.()
+  if (room <= 0) return []
+  return accepted.slice(0, room).map(toUploadFile)
+}
+
+const addPddFiles = (fileList) => {
+  const next = pickFiles(fileList, { limit: 1, currentLength: pddFile.value ? 1 : 0 })
+  if (!next.length) return
+  pddFile.value = next[0].raw
 }
 
 const handlePDDFileRemove = () => {
   pddFile.value = null
+}
+
+const addProductMergeFiles = (fileList) => {
+  const next = pickFiles(fileList, {
+    limit: 20,
+    currentLength: productMergeFiles.value.length,
+    onExceed: handleProductMergeFilesExceed,
+  })
+  if (!next.length) return
+  productMergeFiles.value = productMergeFiles.value.concat(next)
+  processTime.value = null
+}
+
+const removeProductMergeFile = (uid) => {
+  productMergeFiles.value = productMergeFiles.value.filter(file => file.uid !== uid)
+  processTime.value = null
+}
+
+const handleProductMergeFilesExceed = () => {
+  ElMessage.warning('最多选择 20 个 Excel 文件，请分批处理')
+}
+
+const addPrintedFiles = (fileList) => {
+  const next = pickFiles(fileList, { limit: 1, currentLength: printedOrderFiles.value.length })
+  if (!next.length) return
+  printedOrderFiles.value = printedOrderFiles.value.concat(next)
+}
+
+const removePrintedFile = (uid) => {
+  printedOrderFiles.value = printedOrderFiles.value.filter(file => file.uid !== uid)
+}
+
+const addOriginalFiles = (fileList) => {
+  const next = pickFiles(fileList, { limit: 20, currentLength: originalOrderFiles.value.length })
+  if (!next.length) return
+  originalOrderFiles.value = originalOrderFiles.value.concat(next)
+}
+
+const removeOriginalFile = (uid) => {
+  originalOrderFiles.value = originalOrderFiles.value.filter(file => file.uid !== uid)
+}
+
+const addPackFiles = (fileList) => {
+  const next = pickFiles(fileList, { limit: 1, currentLength: packOrderFiles.value.length })
+  if (!next.length) return
+  packOrderFiles.value = packOrderFiles.value.concat(next)
+}
+
+const removePackFile = (uid) => {
+  packOrderFiles.value = packOrderFiles.value.filter(file => file.uid !== uid)
+}
+
+const changePackQuantity = (delta) => {
+  if (processing.value) return
+  const next = maxPackQuantity.value + delta
+  if (!Number.isInteger(next) || next < 1 || next > packQuantityMax) return
+  maxPackQuantity.value = next
 }
 
 const orderErrorMessage = async (error, fallback) => {
@@ -365,7 +455,6 @@ const getFileNameFromContentDisposition = (contentDisposition, defaultFileName) 
   return defaultFileName
 }
 
-// PDD导入模板转换处理
 const handlePDDConvert = async () => {
   if (!canProcessPDD.value) {
     ElMessage.warning('请先上传Excel文件')
@@ -391,14 +480,12 @@ const handlePDDConvert = async () => {
     const endTime = Date.now()
     processTime.value = endTime - startTime
 
-    // 从响应头获取文件名，如果没有则使用默认名称
     const contentDisposition = response.headers['content-disposition']
     const fileName = getFileNameFromContentDisposition(
       contentDisposition,
       `PDD模板导入_${new Date().toISOString().replace(/[:.]/g, '-')}.xlsx`
     )
 
-    // 创建下载链接
     const blob = new Blob([response.data], {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     })
@@ -496,15 +583,6 @@ const handleSplitOrderPacks = async () => {
   }
 }
 
-const handleProductMergeFilesChange = (_file, files) => {
-  productMergeFiles.value = files
-  processTime.value = null
-}
-
-const handleProductMergeFilesExceed = () => {
-  ElMessage.warning('最多选择 20 个 Excel 文件，请分批处理')
-}
-
 const handleProductMerge = async () => {
   if (!canProcessProductMerge.value) {
     ElMessage.warning('请先选择订单文件')
@@ -540,5 +618,4 @@ const handleProductMerge = async () => {
     processing.value = false
   }
 }
-
 </script>

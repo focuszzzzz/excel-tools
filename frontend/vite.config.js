@@ -6,6 +6,9 @@ export default defineConfig({
   base: '/zpfexcel/',
   server: {
     port: 3000,
+    fs: {
+      allow: ['..'],
+    },
     proxy: {
       // 本地 Spring 使用 application.yml 的 context-path: /api（与生产 /zpfexcel/api 不同）
       '/zpfexcel/api': {

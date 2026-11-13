@@ -1,21 +1,19 @@
 <template>
-  <div class="app-container">
-    <header class="app-header">
-      <div class="header-content">
-        <router-link class="brand" to="/" aria-label="阿飞 Excel 专用工具首页">
-          <span class="brand-mark" aria-hidden="true">A<span>1</span></span>
-          <span>阿飞<span class="brand-product">Excel专用工具</span></span>
-        </router-link>
-        <nav class="main-nav" aria-label="主导航">
-          <router-link class="nav-link" to="/">Excel工具</router-link>
-        </nav>
-      </div>
+  <div class="shell">
+    <header class="header">
+      <router-link class="brand" to="/" aria-label="阿飞 Excel 专用工具首页">
+        <img class="brand-avatar" :src="avatar" alt="阿飞" />
+        <div class="brand-name">阿飞<span>Excel 专用工具</span></div>
+      </router-link>
+      <router-link class="nav-pill" to="/">Excel 工具</router-link>
     </header>
-    <main class="app-main">
+    <main class="main">
       <router-view />
     </main>
-    <footer class="app-footer">阿飞 Excel 专用工具<span aria-hidden="true"> / </span>表格整理工作台</footer>
+    <footer class="footer"><span>阿飞 Excel 专用工具 / 表格整理工作台</span></footer>
   </div>
 </template>
 
-
+<script setup>
+import avatar from '../../design/img/afei-avatar.png'
+</script>
