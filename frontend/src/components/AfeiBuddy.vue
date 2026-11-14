@@ -1,40 +1,84 @@
 <template>
-  <div
-    class="buddy"
-    :class="{ 'buddy-sm': small, 'is-hot': hovering, 'is-pop': popping }"
-  >
+  <div class="buddies">
     <div
-      class="bubble"
-      :class="{ 'is-on': showBubble }"
-      role="status"
-      @click="onClick"
-      @mouseenter="onEnter"
-      @mouseleave="onLeave"
-    >{{ lineText }}</div>
-    <button
-      type="button"
-      class="buddy-figure"
-      :style="{ aspectRatio: frontAspect }"
-      :aria-label="ariaLabel"
-      @click="onClick"
-      @mouseenter="onEnter"
-      @mouseleave="onLeave"
+      class="buddy-flat"
+      :class="{ 'is-hot': flatHot, 'is-pop': popping }"
     >
-      <img
-        v-for="layer in layers"
-        :key="layer.slot"
-        class="buddy-layer"
-        :class="{ 'is-front': layer.slot === frontSlot }"
-        :src="layer.src"
-        alt=""
-        draggable="false"
-      />
-    </button>
+      <div
+        class="bubble"
+        :class="{ 'is-on': showBubble }"
+        role="status"
+        @click="onClick"
+        @mouseenter="onFlatEnter"
+        @mouseleave="onFlatLeave"
+      >{{ lineText }}</div>
+      <button
+        type="button"
+        class="buddy-figure"
+        :style="{ aspectRatio: frontAspect }"
+        :aria-label="flatLabel"
+        @click="onClick"
+        @mouseenter="onFlatEnter"
+        @mouseleave="onFlatLeave"
+      >
+        <img
+          v-for="layer in layers"
+          :key="layer.slot"
+          class="buddy-layer"
+          :class="{ 'is-front': layer.slot === frontSlot }"
+          :src="layer.src"
+          alt=""
+          draggable="false"
+        />
+      </button>
+    </div>
+
+    <div
+      v-if="show3d"
+      class="buddy-dock"
+      :class="{ 'buddy-sm': small, 'is-hot': stageHot }"
+    >
+      <div class="buddy-moves">
+        <button
+          type="button"
+          class="buddy-move"
+          :class="{ 'is-on': moveName === 'Walking' }"
+          :aria-pressed="moveName === 'Walking'"
+          @click="playMove('Walking')"
+          @mouseleave="onDockLeave"
+        >走路</button>
+        <button
+          type="button"
+          class="buddy-move"
+          :class="{ 'is-on': moveName === 'Running' }"
+          :aria-pressed="moveName === 'Running'"
+          @click="playMove('Running')"
+          @mouseleave="onDockLeave"
+        >跑步</button>
+      </div>
+      <button
+        type="button"
+        class="buddy-figure buddy-stage"
+        aria-label="阿飞。拖动旋转，点击走两步"
+        @click="onStageClick"
+        @pointerdown="onPointerDown"
+        @pointermove="onPointerMove"
+        @pointerup="onPointerUp"
+        @pointercancel="onPointerCancel"
+        @mouseenter="onDockEnter"
+        @mouseleave="onDockLeave"
+      >
+        <AfeiModel ref="stage" :reduced="reduced" @fail="onModelFail" @ready="onModelReady" @done="onMoveDone" />
+      </button>
+    </div>
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+// 左下角 2D 负责表情、气泡和页面状态；右下角 3D 只展示模型。
+// 3D 进页面循环跳舞，指针放上站立，移开继续跳。走路和跑步由按钮触发，
+// 点模型只原地走两步，不改气泡，也不用跑步或跳舞去假装 2D 的表情。
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import wave from '../asset/afei/afei-wave.png'
 import sleep from '../asset/afei/afei-sleep.png'
 import doze from '../asset/afei/afei-doze.png'
@@ -74,9 +118,41 @@ const GREETINGS = {
 const CLICK_POSES = ['wave', 'think', 'pack', 'thumbsup', 'lol', 'doze', 'sleep']
 const RARE_POSES = ['betel', 'smoke']
 
+const detectWebGL = () => {
+  if (typeof document === 'undefined') return false
+  try {
+    const canvas = document.createElement('canvas')
+    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl')
+    if (!gl) return false
+    gl.getExtension('WEBGL_lose_context')?.loseContext()
+    return true
+  } catch {
+    return false
+  }
+}
+
+const show3d = ref(detectWebGL())
+const reduced = ref(typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+const stage = ref(null)
+const AfeiModel = defineAsyncComponent({
+  loader: () => import('./AfeiModel.vue'),
+  onError(error, _retry, fail) {
+    show3d.value = false
+    console.warn('阿飞模型加载失败，已退回图片', error)
+    fail()
+  },
+})
+
+let pointer = null
+let suppressClick = false
+let suppressTimer = 0
+let motionMedia
+
 const poseId = ref(Math.random() < 0.7 ? 'wave' : 'think')
 const lineText = ref(GREETINGS[props.mode] || POSES.wave.lines[0])
-const hovering = ref(false)
+const flatHot = ref(false)
+const stageHot = ref(false)
+const moveName = ref('')
 const bubbleOn = ref(true)
 const popping = ref(false)
 const frontSlot = ref('a')
@@ -87,8 +163,8 @@ const layers = ref([
 
 const pose = computed(() => POSES[poseId.value])
 const frontAspect = computed(() => layers.value.find((layer) => layer.slot === frontSlot.value).aspect)
-const showBubble = computed(() => bubbleOn.value || hovering.value)
-const ariaLabel = computed(() => `阿飞，${pose.value.name}。${lineText.value}。点击换个动作`)
+const showBubble = computed(() => bubbleOn.value || flatHot.value)
+const flatLabel = computed(() => `阿飞，${pose.value.name}。${lineText.value}。点击换个动作`)
 
 let hideTimer = 0
 let longTimer = 0
@@ -126,6 +202,7 @@ const scheduleBubbleHide = () => {
   }, 4500)
 }
 
+// 新图先画在背后再交到前面，旧图淡出期间一直留着，人物不会闪没。
 const startFade = () => {
   if (!queuedSrc) {
     fading = false
@@ -160,7 +237,7 @@ const startFade = () => {
         fading = false
         popping.value = false
         if (queuedSrc) startFade()
-      }, 280)
+      }, 260)
     })
   })
 }
@@ -226,6 +303,23 @@ const enterSuccess = () => {
   armIdle()
 }
 
+const settle = () => {
+  if (!show3d.value) return
+  if (reduced.value || stageHot.value) stage.value?.stand()
+  else stage.value?.dance()
+}
+
+const onMoveDone = () => {
+  moveName.value = ''
+  settle()
+}
+
+const playMove = (name) => {
+  if (!show3d.value) return
+  moveName.value = name
+  stage.value?.play(name)
+}
+
 const onClick = () => {
   const rare = Math.random() < 0.08
   const id = rare ? pick(RARE_POSES) : pick(CLICK_POSES)
@@ -233,20 +327,85 @@ const onClick = () => {
   if (props.succeeded && !props.processing) armIdle()
 }
 
-const onEnter = () => {
-  hovering.value = true
+const armSuppress = () => {
+  suppressClick = true
+  window.clearTimeout(suppressTimer)
+  suppressTimer = window.setTimeout(() => {
+    suppressClick = false
+  }, 350)
 }
 
-const onLeave = (event) => {
+const onPointerDown = (event) => {
+  if (event.pointerType === 'mouse' && event.button !== 0) return
+  pointer = { x: event.clientX, y: event.clientY, moved: false }
+}
+
+const onPointerMove = (event) => {
+  if (!pointer) return
+  const dx = event.clientX - pointer.x
+  const dy = event.clientY - pointer.y
+  if (dx * dx + dy * dy > 25) pointer.moved = true
+}
+
+const onPointerUp = () => {
+  if (!pointer) return
+  const moved = pointer.moved
+  pointer = null
+  if (moved) {
+    armSuppress()
+    return
+  }
+  armSuppress()
+  playMove('Walking')
+}
+
+const onPointerCancel = () => {
+  pointer = null
+}
+
+const onStageClick = () => {
+  if (suppressClick) return
+  playMove('Walking')
+}
+
+const onModelFail = () => {
+  show3d.value = false
+  moveName.value = ''
+}
+
+const onModelReady = () => {
+  settle()
+}
+
+const onFlatEnter = () => {
+  flatHot.value = true
+}
+
+const onFlatLeave = (event) => {
   const next = event.relatedTarget
-  const buddy = event.currentTarget.closest('.buddy')
-  if (next instanceof Node && buddy?.contains(next)) return
-  hovering.value = false
+  const flat = event.currentTarget.closest('.buddy-flat')
+  if (next instanceof Node && flat?.contains(next)) return
+  flatHot.value = false
+}
+
+const onDockEnter = () => {
+  stageHot.value = true
+  if (!show3d.value || reduced.value) return
+  moveName.value = ''
+  stage.value?.stand()
+}
+
+const onDockLeave = (event) => {
+  const next = event.relatedTarget
+  const dock = event.currentTarget.closest('.buddy-dock')
+  if (next instanceof Node && dock?.contains(next)) return
+  stageHot.value = false
+  if (!show3d.value || reduced.value || moveName.value) return
+  stage.value?.dance()
 }
 
 const onPageActivity = (event) => {
-  const buddy = document.querySelector('.buddy')
-  if (buddy?.contains(event.target)) return
+  if (event.target instanceof Element && event.target.closest('.buddy-flat, .buddy-dock')) return
   if (props.processing || !props.succeeded) return
   if (poseId.value === 'doze' || poseId.value === 'sleep') {
     applyPose('thumbsup', say('thumbsup'))
@@ -271,16 +430,27 @@ Object.values(POSES).forEach((item) => {
 
 onMounted(() => {
   scheduleBubbleHide()
+  motionMedia = window.matchMedia('(prefers-reduced-motion: reduce)')
+  reduced.value = motionMedia.matches
+  motionMedia.addEventListener('change', onMotionChange)
   document.addEventListener('pointerdown', onPageActivity)
   document.addEventListener('keydown', onPageActivity)
 })
+
+const onMotionChange = () => {
+  reduced.value = motionMedia.matches
+  moveName.value = ''
+  settle()
+}
 
 onUnmounted(() => {
   window.clearTimeout(hideTimer)
   window.clearTimeout(longTimer)
   window.clearTimeout(idleTimer)
   window.clearTimeout(fadeTimer)
+  window.clearTimeout(suppressTimer)
   fadeGen += 1
+  motionMedia?.removeEventListener('change', onMotionChange)
   document.removeEventListener('pointerdown', onPageActivity)
   document.removeEventListener('keydown', onPageActivity)
 })
